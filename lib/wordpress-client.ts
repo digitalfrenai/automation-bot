@@ -34,6 +34,10 @@ export async function wpRequest<T = unknown>(
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  // ngrok free interstitial HTML breaks JSON parsing unless skipped.
+  if (/\.ngrok(-free)?\.(app|dev|io)\b/i.test(base) || /\.ngrok-free\.dev\b/i.test(base)) {
+    headers.set("ngrok-skip-browser-warning", "true");
+  }
 
   const response = await fetch(url, {
     ...init,

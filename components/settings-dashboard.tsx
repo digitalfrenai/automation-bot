@@ -842,6 +842,7 @@ export function SettingsDashboard() {
 
           const parsed = parsePipelineSsePayload(payload);
           if (!parsed) continue;
+          if (parsed.kind === "ping") continue;
 
           if (parsed.kind === "log") {
             setLogs((prev) => [...prev, parsed.entry]);
@@ -893,18 +894,27 @@ export function SettingsDashboard() {
         appendLog({
           timestamp: new Date().toISOString(),
           level: "error",
-          message: "Pipeline stream ended unexpectedly.",
+          message:
+            "Pipeline stream ended unexpectedly (proxy/timeout). Re-run the same phase — finished pages are kept.",
         });
         failed = true;
       }
-    } catch {
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : "network/proxy closed the connection";
       setPipelineStatus("FAILED");
       appendLog({
         timestamp: new Date().toISOString(),
         level: "error",
-        message: "Pipeline stream disconnected.",
+        message: `Pipeline stream disconnected (${detail}). Re-run Phase 1 or continue with Phase 2/3 — completed steps are saved.`,
       });
-      setBanner({ type: "error", message: "Pipeline stream disconnected." });
+      setBanner({
+        type: "error",
+        message:
+          "Pipeline stream disconnected (often Railway/ngrok timeout). Retry the same phase.",
+      });
       failed = true;
     } finally {
       if (manageRunning) {

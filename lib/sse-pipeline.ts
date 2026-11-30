@@ -3,7 +3,8 @@ import type { PipelineLogEntry } from "@/lib/pipeline-types";
 export type SseEvent =
   | PipelineLogEntry
   | { type: "done" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "ping"; t: number };
 
 function sseEncode(entry: SseEvent): string {
   return `data: ${JSON.stringify(entry)}\n\n`;
@@ -46,6 +47,8 @@ export function createPipelineSseResponse(
         push(entry);
       };
 
+      // Data pings (not only SSE comments) — some proxies ignore `: keepalive` and
+      // drop long Phase 1 streams (logo sync / ngrok) after ~60–120s of "idle".
       const heartbeat = setInterval(() => {
         if (closed) {
           clearInterval(heartbeat);
@@ -53,10 +56,11 @@ export function createPipelineSseResponse(
         }
         try {
           controller.enqueue(encoder.encode(": keepalive\n\n"));
+          push({ type: "ping", t: Date.now() });
         } catch {
           closeStream();
         }
-      }, 15_000);
+      }, 5_000);
       stopHeartbeat = () => clearInterval(heartbeat);
 
       (async () => {
@@ -83,6 +87,7 @@ export function createPipelineSseResponse(
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }

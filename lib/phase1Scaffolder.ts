@@ -66,6 +66,9 @@ export async function executePhase1(
   await applyLogoPaletteCss(config, onLog);
   await applyResponsiveContentCss(config, onLog);
 
+  // Yield so SSE heartbeats can flush after long logo/CSS work.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
   log.info("Fetching existing WordPress pages…", { phase: "phase1" });
   const existing = await fetchAllWpPages(config);
   const reading = await fetchWordPressReadingPageIds(config);

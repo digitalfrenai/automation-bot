@@ -157,18 +157,23 @@ export function parsePipelineSsePayload(
   | { kind: "log"; entry: LogMessage }
   | { kind: "done" }
   | { kind: "error"; message: string }
+  | { kind: "ping" }
   | null {
   try {
     const event = JSON.parse(payload) as
       | LogMessage
       | { type: "done" }
-      | { type: "error"; message: string };
+      | { type: "error"; message: string }
+      | { type: "ping"; t?: number };
 
     if ("type" in event && event.type === "done") {
       return { kind: "done" };
     }
     if ("type" in event && event.type === "error") {
       return { kind: "error", message: event.message };
+    }
+    if ("type" in event && event.type === "ping") {
+      return { kind: "ping" };
     }
     if ("message" in event && "timestamp" in event) {
       return { kind: "log", entry: event as LogMessage };
