@@ -6,6 +6,7 @@ import {
   blogImagePublicPath,
   getBlogImageUploadDir,
 } from "@/lib/asset-upload-storage";
+import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import { parseStringArray, SINGLE_CONFIG_ID } from "@/lib/site-config";
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
     const uploadDir = getBlogImageUploadDir();
     await mkdir(uploadDir, { recursive: true });
 
+    await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
     const existing = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });

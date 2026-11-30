@@ -64,6 +64,33 @@ Then **Retry Deploy**. Newer commits write MySQL schema to gitignored `prisma/sc
 - Wrong Git URL or branch name — use **main**, not `master`.
 - Host’s internal deploy log may have more detail in File Manager: `~/.cpanel/logs/` (even when the UI truncates).
 
+### E. `Unknown system error -122` / `copyfile ... libquery_engine...`
+
+Linux errno **-122** is **EDQUOT** (disk quota exceeded). Prisma cannot copy its query engine binary because the cPanel account (or container) is out of **disk space** or **inode/file count** quota.
+
+Typical log line:
+
+```
+Error: Unknown system error -122: Unknown system error -122, copyfile
+'/app/node_modules/prisma/libquery_engine-debian-openssl-3.0.x.so.node' ->
+'/app/node_modules/.prisma/client/libquery_engine-....tmp'
+```
+
+**Fix (hosting, not app code):**
+
+1. cPanel → **Disk Usage** / File Manager: delete old unused apps, leftover `node_modules`, old deploy folders, large logs under `~/.cpanel/logs/`.
+2. If the host enforces an **inode (file count)** limit (e.g. 350k), free files or ask them to raise it — `node_modules` alone can be huge.
+3. In Terminal / SSH (app root), if a previous deploy left a dirty tree:
+
+   ```bash
+   git checkout -- prisma/schema.prisma
+   df -h ~; df -i ~
+   ```
+
+4. **Retry Deploy**. A good log must show `npm install` / `npm run build` (or `build:cpanel`), not only “Pulling the latest source.”
+
+Until a new deploy succeeds, the old container may keep running and can also show MySQL `CAST(... AS TEXT)` errors from a previous buggy build — those are already fixed in current `main`.
+
 ---
 
 ## Recommended app settings

@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 
 const root = path.join(__dirname, "..");
-const BUILD_STAMP = "mysql-json-repair-v2";
+const BUILD_STAMP = "mysql-json-repair-v3-skip-generate";
 
 process.chdir(root);
 

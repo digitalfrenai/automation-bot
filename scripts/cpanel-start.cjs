@@ -19,7 +19,7 @@ function run(cmd, args, opts = {}) {
 }
 
 const root = path.join(__dirname, "..");
-const BUILD_STAMP = "mysql-json-repair-v2";
+const BUILD_STAMP = "mysql-json-repair-v3-skip-generate";
 const stampPath = path.join(root, ".cpanel-build-stamp");
 
 process.chdir(root);
@@ -58,6 +58,34 @@ if (fs.existsSync(urlFile)) {
 const dbUrl = (process.env.DATABASE_URL || "").trim();
 const isMysql = /^mysqls?:\/\//i.test(dbUrl);
 
+function prismaClientReady() {
+  return (
+    fs.existsSync(path.join(root, "node_modules", ".prisma", "client")) &&
+    fs.existsSync(path.join(root, "node_modules", "@prisma", "client"))
+  );
+}
+
+function prismaGenerateIfNeeded() {
+  if (prismaClientReady()) {
+    console.log("Prisma client already present — skipping generate");
+    return;
+  }
+  console.log("Prisma client missing — running generate");
+  const r = spawnSync("node", ["scripts/prisma-run.cjs", "generate"], {
+    stdio: "inherit",
+    shell: true,
+    env: process.env,
+    cwd: root,
+  });
+  if (r.status !== 0) {
+    console.error(
+      "ERROR: prisma generate failed (often errno -122 = disk quota exceeded).\n" +
+        "Free disk/inode quota in cPanel, then redeploy. See docs/CPANEL-DEPLOY.md"
+    );
+    process.exit(r.status ?? 1);
+  }
+}
+
 if (isMysql) {
   const storage = path.join(root, "storage");
   process.env.UPLOAD_THEMES_DIR =
@@ -71,7 +99,7 @@ if (isMysql) {
   fs.mkdirSync(process.env.UPLOAD_LOGOS_DIR, { recursive: true });
   fs.mkdirSync(process.env.UPLOAD_DESIGN_REFERENCES_DIR, { recursive: true });
   console.log("DATABASE_URL=(mysql)");
-  run("node", ["scripts/prisma-run.cjs", "generate"]);
+  prismaGenerateIfNeeded();
   run("node", ["scripts/prisma-run.cjs", "db", "push", "--accept-data-loss"]);
 } else {
   const dataRoot = process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(root, "storage");
@@ -94,7 +122,7 @@ if (isMysql) {
     fs.mkdirSync(d, { recursive: true });
   }
   console.log(`DATABASE_URL=${process.env.DATABASE_URL}`);
-  run("node", ["scripts/prisma-run.cjs", "generate"]);
+  prismaGenerateIfNeeded();
   run("node", ["scripts/prisma-run.cjs", "db", "push"]);
 }
 

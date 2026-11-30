@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import { SINGLE_CONFIG_ID } from "@/lib/site-config";
 import {
   getThemeUploadDir,
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
 
     const publicPath = themePublicPathForFilename(filename);
 
+    await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
     const existing = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });

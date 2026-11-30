@@ -8,6 +8,7 @@ import {
   siteConfigToClient,
   type SiteConfigInput,
 } from "@/lib/site-config";
+import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import { getStoragePersistenceInfo } from "@/lib/storage-persistence";
 
 function buildConfigData(body: SiteConfigInput) {
@@ -47,6 +48,7 @@ function buildConfigData(body: SiteConfigInput) {
 
 export async function GET() {
   try {
+    await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
     const config = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });
@@ -64,22 +66,34 @@ export async function GET() {
   }
 }
 
+const REQUIRED_CONFIG_FIELDS: Array<{
+  key: keyof SiteConfigInput;
+  label: string;
+}> = [
+  { key: "xaiApiKey", label: "xAI API Key" },
+  { key: "wpUrl", label: "WordPress Site URL" },
+  { key: "wpUsername", label: "WP Username" },
+  { key: "wpAppPassword", label: "WP Application Password" },
+  { key: "businessName", label: "Company / Business Name (Business Brief)" },
+  { key: "niche", label: "Niche / Industry (Business Brief)" },
+  { key: "targetAudience", label: "Target Audience (Business Brief)" },
+  { key: "toneOfVoice", label: "Tone of Voice (Business Brief)" },
+];
+
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as SiteConfigInput;
 
-    if (
-      !body.xaiApiKey?.trim() ||
-      !body.wpUrl?.trim() ||
-      !body.wpUsername?.trim() ||
-      !body.wpAppPassword?.trim() ||
-      !body.businessName?.trim() ||
-      !body.niche?.trim() ||
-      !body.targetAudience?.trim() ||
-      !body.toneOfVoice?.trim()
-    ) {
+    const missing = REQUIRED_CONFIG_FIELDS.filter((field) => {
+      const value = body[field.key];
+      return typeof value !== "string" || !value.trim();
+    }).map((field) => field.label);
+
+    if (missing.length > 0) {
       return NextResponse.json(
-        { error: "Missing required configuration fields." },
+        {
+          error: `Missing required fields: ${missing.join(", ")}. Fill Credentials and Business Brief, then save again.`,
+        },
         { status: 400 }
       );
     }

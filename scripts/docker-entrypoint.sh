@@ -8,6 +8,22 @@ if [ -f .cpanel-database.env ]; then
   export DATABASE_URL
 fi
 
+# prisma generate already ran at build time; only regenerate when the client is missing.
+# Re-running generate on every start copies large engine binaries and can fail with
+# errno -122 (EDQUOT / disk quota) on tight cPanel containers.
+prisma_generate_if_needed() {
+  if [ -d node_modules/.prisma/client ] && [ -d node_modules/@prisma/client ]; then
+    echo "Prisma client already present — skipping generate"
+    return 0
+  fi
+  echo "Prisma client missing — running generate"
+  if ! node scripts/prisma-run.cjs generate; then
+    echo "ERROR: prisma generate failed (often errno -122 = disk quota exceeded)."
+    echo "Free disk/inode quota in cPanel, then redeploy. See docs/CPANEL-DEPLOY.md"
+    return 1
+  fi
+}
+
 case "${DATABASE_URL:-}" in
   mysql://*|mysqls://*)
     echo "=== wordpress-bot startup (mysql) ==="
@@ -15,7 +31,7 @@ case "${DATABASE_URL:-}" in
     export UPLOAD_THEMES_DIR="${UPLOAD_THEMES_DIR:-$PWD/storage/uploads/themes}"
     export UPLOAD_LOGOS_DIR="${UPLOAD_LOGOS_DIR:-$PWD/storage/uploads/logos}"
     export UPLOAD_DESIGN_REFERENCES_DIR="${UPLOAD_DESIGN_REFERENCES_DIR:-$PWD/storage/uploads/design-references}"
-    node scripts/prisma-run.cjs generate
+    prisma_generate_if_needed
     node scripts/prisma-run.cjs db push --accept-data-loss
     ;;
   *)
@@ -43,6 +59,7 @@ echo "UPLOAD_LOGOS_DIR=${UPLOAD_LOGOS_DIR}"
 ls -la "$DATA_ROOT" 2>/dev/null || echo "Cannot list ${DATA_ROOT}"
 ls -la "$DATA_ROOT/prisma" 2>/dev/null || echo "Cannot list ${DATA_ROOT}/prisma"
 
+prisma_generate_if_needed
 node scripts/prisma-run.cjs db push
 touch "${DATA_ROOT}/prisma/.write-test" && rm -f "${DATA_ROOT}/prisma/.write-test"
     ;;

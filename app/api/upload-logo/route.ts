@@ -7,6 +7,7 @@ import {
   logoPublicPathForFilename,
   resolveStoredLogoPath,
 } from "@/lib/logo-upload-storage";
+import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import { SINGLE_CONFIG_ID } from "@/lib/site-config";
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -58,6 +59,7 @@ export async function POST(request: NextRequest) {
 
     const publicPath = logoPublicPathForFilename(filename);
 
+    await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
     const existing = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });
@@ -85,6 +87,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE() {
   try {
+    await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
     const existing = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });
