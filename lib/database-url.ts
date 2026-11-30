@@ -64,9 +64,13 @@ function ensureUploadDirs(dataRoot: string): void {
   const themesDir = path.join(dataRoot, "uploads", "themes");
   const logosDir = path.join(dataRoot, "uploads", "logos");
   const designRefDir = path.join(dataRoot, "uploads", "design-references");
+  const pageImagesDir = path.join(dataRoot, "uploads", "page-images");
+  const blogImagesDir = path.join(dataRoot, "uploads", "blog-images");
   fs.mkdirSync(themesDir, { recursive: true });
   fs.mkdirSync(logosDir, { recursive: true });
   fs.mkdirSync(designRefDir, { recursive: true });
+  fs.mkdirSync(pageImagesDir, { recursive: true });
+  fs.mkdirSync(blogImagesDir, { recursive: true });
   if (!process.env.UPLOAD_THEMES_DIR?.trim()) {
     process.env.UPLOAD_THEMES_DIR = themesDir;
   }
@@ -75,6 +79,12 @@ function ensureUploadDirs(dataRoot: string): void {
   }
   if (!process.env.UPLOAD_DESIGN_REFERENCES_DIR?.trim()) {
     process.env.UPLOAD_DESIGN_REFERENCES_DIR = designRefDir;
+  }
+  if (!process.env.UPLOAD_PAGE_IMAGES_DIR?.trim()) {
+    process.env.UPLOAD_PAGE_IMAGES_DIR = pageImagesDir;
+  }
+  if (!process.env.UPLOAD_BLOG_IMAGES_DIR?.trim()) {
+    process.env.UPLOAD_BLOG_IMAGES_DIR = blogImagesDir;
   }
 }
 
@@ -92,11 +102,15 @@ export function ensureServerStorageSync(): string {
   const themesDir = path.join(dataRoot, "uploads", "themes");
   const logosDir = path.join(dataRoot, "uploads", "logos");
   const designRefDir = path.join(dataRoot, "uploads", "design-references");
+  const pageImagesDir = path.join(dataRoot, "uploads", "page-images");
+  const blogImagesDir = path.join(dataRoot, "uploads", "blog-images");
 
   fs.mkdirSync(prismaDir, { recursive: true });
   fs.mkdirSync(themesDir, { recursive: true });
   fs.mkdirSync(logosDir, { recursive: true });
   fs.mkdirSync(designRefDir, { recursive: true });
+  fs.mkdirSync(pageImagesDir, { recursive: true });
+  fs.mkdirSync(blogImagesDir, { recursive: true });
 
   migrateEphemeralSqliteIfNeeded();
 
@@ -106,6 +120,8 @@ export function ensureServerStorageSync(): string {
   process.env.UPLOAD_THEMES_DIR = themesDir;
   process.env.UPLOAD_LOGOS_DIR = logosDir;
   process.env.UPLOAD_DESIGN_REFERENCES_DIR = designRefDir;
+  process.env.UPLOAD_PAGE_IMAGES_DIR = pageImagesDir;
+  process.env.UPLOAD_BLOG_IMAGES_DIR = blogImagesDir;
 
   return url;
 }

@@ -1,13 +1,22 @@
 import { readFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
+import {
+  resolveStoredBlogImagePath,
+  resolveStoredPageImagePath,
+} from "@/lib/asset-upload-storage";
 import { resolveStoredDesignReferencePath } from "@/lib/design-reference-storage";
 import { resolveStoredLogoPath } from "@/lib/logo-upload-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED_KINDS = new Set(["logos", "design-references"]);
+const ALLOWED_KINDS = new Set([
+  "logos",
+  "design-references",
+  "page-images",
+  "blog-images",
+]);
 
 function safeFilename(raw: string): string | null {
   const base = path.basename(raw);
@@ -35,6 +44,22 @@ function mimeForFilename(filename: string): string {
   }
 }
 
+function resolveAbsolute(kind: string, filename: string): string {
+  const publicPath = `/uploads/${kind}/${filename}`;
+  switch (kind) {
+    case "logos":
+      return resolveStoredLogoPath(publicPath);
+    case "design-references":
+      return resolveStoredDesignReferencePath(publicPath);
+    case "page-images":
+      return resolveStoredPageImagePath(publicPath);
+    case "blog-images":
+      return resolveStoredBlogImagePath(publicPath);
+    default:
+      throw new Error(`Unsupported upload kind: ${kind}`);
+  }
+}
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ kind: string; filename: string }> }
@@ -49,18 +74,8 @@ export async function GET(
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
   }
 
-  const publicPath =
-    kind === "logos"
-      ? `/uploads/logos/${filename}`
-      : `/uploads/design-references/${filename}`;
-
-  const absolute =
-    kind === "logos"
-      ? resolveStoredLogoPath(publicPath)
-      : resolveStoredDesignReferencePath(publicPath);
-
   try {
-    const buffer = await readFile(absolute);
+    const buffer = await readFile(resolveAbsolute(kind, filename));
     return new NextResponse(buffer, {
       status: 200,
       headers: {

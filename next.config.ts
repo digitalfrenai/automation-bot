@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
         source: "/uploads/design-references/:filename",
         destination: "/api/uploads/design-references/:filename",
       },
+      {
+        source: "/uploads/page-images/:filename",
+        destination: "/api/uploads/page-images/:filename",
+      },
+      {
+        source: "/uploads/blog-images/:filename",
+        destination: "/api/uploads/blog-images/:filename",
+      },
     ];
   },
   experimental: {

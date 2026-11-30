@@ -646,6 +646,36 @@ export function SettingsDashboard() {
     }
   };
 
+  const clearPageImages = async () => {
+    try {
+      const res = await fetch("/api/upload-page-image", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", message: data.error ?? "Could not clear page images." });
+        return;
+      }
+      patch({ pageImageUploadPaths: [] });
+      setBanner({ type: "success", message: "Page images cleared." });
+    } catch {
+      setBanner({ type: "error", message: "Could not clear page images." });
+    }
+  };
+
+  const clearBlogImages = async () => {
+    try {
+      const res = await fetch("/api/upload-blog-image", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", message: data.error ?? "Could not clear blog images." });
+        return;
+      }
+      patch({ blogRunImagePaths: [] });
+      setBanner({ type: "success", message: "Blog images cleared." });
+    } catch {
+      setBanner({ type: "error", message: "Could not clear blog images." });
+    }
+  };
+
   const importDriveImages = async (target: "page" | "blog") => {
     const folderUrl =
       target === "blog"
@@ -1671,10 +1701,34 @@ export function SettingsDashboard() {
                 />
               </label>
               {form.pageImageUploadPaths.length > 0 ? (
-                <p className="mt-2 text-xs text-muted">
-                  {form.pageImageUploadPaths.length} file(s) ready for Phase 2 (Grok
-                  images skipped when this list is set).
-                </p>
+                <div className="mt-3 space-y-3">
+                  <p className="text-xs text-muted">
+                    {form.pageImageUploadPaths.length} file(s) ready for Phase 2 (Grok
+                    images skipped when this list is set).
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {form.pageImageUploadPaths.map((p) => (
+                      <div
+                        key={p}
+                        className="overflow-hidden rounded-lg border border-border bg-slate-50"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={uploadPreviewUrl(p)}
+                          alt="Page image"
+                          className="h-24 w-auto max-w-[160px] object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-red-600 hover:text-red-700"
+                    onClick={() => void clearPageImages()}
+                  >
+                    Clear page images
+                  </button>
+                </div>
               ) : null}
             </div>
           </section>
@@ -1823,9 +1877,33 @@ export function SettingsDashboard() {
               />
             </label>
             {form.blogRunImagePaths.length > 0 ? (
-              <p className="text-xs text-muted">
-                {form.blogRunImagePaths.length} image(s) stored for this run.
-              </p>
+              <div className="space-y-3">
+                <p className="text-xs text-muted">
+                  {form.blogRunImagePaths.length} image(s) stored for this run.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {form.blogRunImagePaths.map((p) => (
+                    <div
+                      key={p}
+                      className="overflow-hidden rounded-lg border border-border bg-slate-50"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={uploadPreviewUrl(p)}
+                        alt="Blog image"
+                        className="h-24 w-auto max-w-[160px] object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-red-600 hover:text-red-700"
+                  onClick={() => void clearBlogImages()}
+                >
+                  Clear blog images
+                </button>
+              </div>
             ) : null}
             <Field label="Blog category (optional)">
               <input

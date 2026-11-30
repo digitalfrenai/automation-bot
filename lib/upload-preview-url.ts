@@ -4,11 +4,12 @@ export function uploadPreviewUrl(storedPath: string): string {
   if (!p) return p;
   if (/^https?:\/\//i.test(p)) return p;
 
-  const logos = p.match(/^\/uploads\/logos\/([^/]+)$/i);
-  if (logos?.[1]) return `/api/uploads/logos/${encodeURIComponent(logos[1])}`;
-
-  const refs = p.match(/^\/uploads\/design-references\/([^/]+)$/i);
-  if (refs?.[1]) return `/api/uploads/design-references/${encodeURIComponent(refs[1])}`;
+  const match = p.match(
+    /^\/uploads\/(logos|design-references|page-images|blog-images)\/([^/]+)$/i
+  );
+  if (match?.[1] && match[2]) {
+    return `/api/uploads/${match[1]}/${encodeURIComponent(match[2])}`;
+  }
 
   return p;
 }
