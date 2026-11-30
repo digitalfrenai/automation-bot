@@ -1,6 +1,7 @@
 import { readFile } from "fs/promises";
 import path from "path";
 import type { LoadedSiteConfig } from "@/lib/config-loader";
+import { importImagesFromDriveFolder } from "@/lib/drive-image-import";
 import type { LogSink } from "@/lib/pipeline-logger";
 import { createPipelineLogger } from "@/lib/pipeline-logger";
 import type { PageImageSlot, UploadedPageImage } from "@/lib/page-image-enrichment";
@@ -17,9 +18,60 @@ function mimeForPath(filePath: string): string {
   return "image/jpeg";
 }
 
-export function hasPageImageLibrary(config: LoadedSiteConfig): boolean {
+function pageImagePaths(config: LoadedSiteConfig): string[] {
   const row = config as LoadedSiteConfig & { pageImageUploadPaths?: unknown };
-  return parseStringArray(row.pageImageUploadPaths).length > 0;
+  return parseStringArray(row.pageImageUploadPaths);
+}
+
+function pageImagesDriveUrl(config: LoadedSiteConfig): string {
+  const row = config as LoadedSiteConfig & {
+    pageImagesDriveFolderUrl?: string | null;
+  };
+  return row.pageImagesDriveFolderUrl?.trim() ?? "";
+}
+
+export function hasPageImageLibrary(config: LoadedSiteConfig): boolean {
+  return pageImagePaths(config).length > 0;
+}
+
+/**
+ * If uploads are empty but a Drive folder URL is saved, import images once
+ * so Phase 2 can use them without a manual "Import from Drive" click.
+ */
+export async function ensurePageImageLibraryFromDrive(
+  config: LoadedSiteConfig,
+  onLog?: LogSink
+): Promise<LoadedSiteConfig> {
+  if (pageImagePaths(config).length > 0) return config;
+  const folderUrl = pageImagesDriveUrl(config);
+  if (!folderUrl) return config;
+
+  const log = createPipelineLogger(onLog ?? (() => undefined));
+  try {
+    log.info("Page images: importing from Google Drive folder…", {
+      phase: "phase2",
+    });
+    const result = await importImagesFromDriveFolder({
+      folderUrl,
+      target: "page",
+      replace: true,
+    });
+    log.info(
+      `Page images: imported ${result.downloaded} file(s) from Drive (${result.paths.length} ready).`,
+      { phase: "phase2" }
+    );
+    return {
+      ...config,
+      pageImageUploadPaths: result.paths,
+      pageImagesDriveFolderUrl: folderUrl,
+    } as LoadedSiteConfig;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Drive import failed";
+    log.warn(`Page images: Drive import skipped — ${message}`, {
+      phase: "phase2",
+    });
+    return config;
+  }
 }
 
 export async function fillSlotsFromUploadedLibrary(
@@ -29,8 +81,7 @@ export async function fillSlotsFromUploadedLibrary(
   onLog?: LogSink,
   logPhase: "phase2" | "phase4" = "phase2"
 ): Promise<UploadedPageImage[]> {
-  const row = config as LoadedSiteConfig & { pageImageUploadPaths?: unknown };
-  const paths = parseStringArray(row.pageImageUploadPaths);
+  const paths = pageImagePaths(config);
   if (paths.length === 0 || slots.length === 0) {
     return [];
   }

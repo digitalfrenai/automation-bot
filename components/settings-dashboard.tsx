@@ -1672,12 +1672,11 @@ export function SettingsDashboard() {
                 Site page images (optional)
               </h3>
               <p className="mt-1 text-xs text-muted">
-                Upload photos for Phase 2/3 page slots instead of Grok image generation
-                (saves time and avoids timeouts). Images are mapped to slots in order.
-                You can also save a Google Drive folder link for your records — download
-                and upload files here for reliable automation.
+                Use either a public Google Drive folder URL, local uploads, or both.
+                Images fill Phase 2/3 page slots in order and skip Grok image generation.
+                Folder must be shared as “Anyone with the link can view”.
               </p>
-              <Field label="Google Drive folder">
+              <Field label="Google Drive folder URL">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <input
                     className={inputClass}
@@ -1695,11 +1694,15 @@ export function SettingsDashboard() {
                     Import from Drive
                   </button>
                 </div>
+                <p className="mt-1 text-xs text-muted">
+                  Paste a folder link, then Import (or Save and run Phase 2 — Drive
+                  imports automatically if no local uploads are set yet).
+                </p>
               </Field>
               <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-slate-50 px-4 py-6 text-center hover:bg-slate-100">
                 <Upload className="mb-2 h-6 w-6 text-muted" />
                 <span className="text-sm font-medium text-slate-800">
-                  Upload page images
+                  Or upload page images
                 </span>
                 <span className="text-xs text-muted">Up to 24 · 8MB each</span>
                 <input

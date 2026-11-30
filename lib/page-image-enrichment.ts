@@ -746,20 +746,26 @@ export async function enrichPreparedContentWithPageImages(
 
   const slotsToFill = slots;
 
-  const libraryOnly = (await import("@/lib/page-image-library")).hasPageImageLibrary(
-    config
-  );
+  const pageImageLib = await import("@/lib/page-image-library");
+  let libraryConfig = config;
+  if (!pageImageLib.hasPageImageLibrary(libraryConfig)) {
+    libraryConfig = await pageImageLib.ensurePageImageLibraryFromDrive(
+      libraryConfig,
+      onLog
+    );
+  }
+  const libraryOnly = pageImageLib.hasPageImageLibrary(libraryConfig);
 
   log.info(
     libraryOnly
-      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (uploaded library — Grok images off).`
+      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (uploaded/Drive library — Grok images off).`
       : `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (theme catalog: ${catalog.length}, AI fallback: ${pageImagesUseAi() ? "on" : "off"})…`,
     { phase: logPhase, pageTitle, pageId }
   );
 
   let uploaded = libraryOnly
-    ? await (await import("@/lib/page-image-library")).fillSlotsFromUploadedLibrary(
-        config,
+    ? await pageImageLib.fillSlotsFromUploadedLibrary(
+        libraryConfig,
         pageTitle,
         slotsToFill,
         onLog,

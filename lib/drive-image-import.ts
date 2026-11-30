@@ -8,6 +8,7 @@ import {
   pageImagePublicPath,
 } from "@/lib/asset-upload-storage";
 import { downloadDriveFile, listDriveFolderImages } from "@/lib/google-drive-folder";
+import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import { parseStringArray, SINGLE_CONFIG_ID } from "@/lib/site-config";
 
 export type DriveImportTarget = "page" | "blog";
@@ -17,6 +18,7 @@ export async function importImagesFromDriveFolder(options: {
   target: DriveImportTarget;
   replace?: boolean;
 }): Promise<{ paths: string[]; downloaded: number }> {
+  await ensureSiteConfigJsonIntegrity(SINGLE_CONFIG_ID);
   const max = options.target === "blog" ? 3 : 24;
   const files = await listDriveFolderImages(options.folderUrl, max);
   const uploadDir =
