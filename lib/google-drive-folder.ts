@@ -1,9 +1,10 @@
 /**
  * Import images from a public Google Drive folder (no OAuth).
- * Set GOOGLE_DRIVE_API_KEY for reliable listing; otherwise uses HTML fallback.
+ * Set GOOGLE_DRIVE_API_KEY for reliable listing; otherwise uses HTML / embedded view fallback.
  */
 
 const IMAGE_MIME_HINTS = /\.(jpe?g|png|gif|webp)(\?|$)/i;
+const FOLDER_MIME = "application/vnd.google-apps.folder";
 
 export function extractGoogleDriveFolderId(url: string): string | null {
   const trimmed = url.trim();
@@ -37,52 +38,145 @@ async function listViaApi(
   return data.files ?? [];
 }
 
+function extractTitle(html: string): string {
+  const titleRaw = html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? "";
+  return titleRaw
+    .replace(/\s*-\s*Google Drive\s*$/i, "")
+    .replace(/\s*–\s*Google Drive\s*$/i, "")
+    .trim();
+}
+
+function collectIds(html: string, kind: "file" | "folder", excludeId?: string): string[] {
+  const ids = new Set<string>();
+  const patterns =
+    kind === "file"
+      ? [
+          /\/file\/d\/([a-zA-Z0-9_-]{25,})/g,
+          /\[null,"([a-zA-Z0-9_-]{25,})",\["application\/(?:jpeg|jpg|png|gif|webp)/gi,
+          /"([a-zA-Z0-9_-]{25,})"[^"]{0,40}"image\//gi,
+        ]
+      : [
+          /\/folders\/([a-zA-Z0-9_-]{25,})/g,
+          /\/drive\/u\/\d+\/folders\/([a-zA-Z0-9_-]{25,})/g,
+          /\["application\/vnd\.google-apps\.folder"[^\]]{0,80}"([a-zA-Z0-9_-]{25,})"/g,
+          /,(?:null,)?"([a-zA-Z0-9_-]{25,})",\["application\/vnd\.google-apps\.folder"/g,
+        ];
+
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    const local = new RegExp(re.source, re.flags);
+    while ((m = local.exec(html)) && ids.size < 80) {
+      const id = m[1];
+      if (id && id !== excludeId) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** Prefer embedded folder view — simpler HTML with file/folder links when public. */
+async function fetchFolderHtml(folderId: string): Promise<string> {
+  const headers = {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml",
+  };
+
+  const embeddedUrl = `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`;
+  try {
+    const embeddedRes = await fetch(embeddedUrl, {
+      headers,
+      signal: AbortSignal.timeout(45_000),
+      redirect: "follow",
+    });
+    if (embeddedRes.ok) {
+      const html = await embeddedRes.text();
+      if (
+        html.includes("/file/d/") ||
+        html.includes("/folders/") ||
+        html.length > 2000
+      ) {
+        return html;
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+
+  const url = `https://drive.google.com/drive/folders/${folderId}`;
+  const res = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(45_000),
+    redirect: "follow",
+  });
+  if (!res.ok) {
+    throw new Error(`Could not open Drive folder (${res.status}).`);
+  }
+  return res.text();
+}
+
+/**
+ * Parse name next to a folder id from embedded/view HTML (best-effort).
+ */
+function guessNameNearId(html: string, id: string, fallback: string): string {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`>${escaped}<[^>]*>\\s*([^<]{1,120})<`, "i"),
+    new RegExp(`aria-label="([^"]{1,120})"[^>]{0,400}${escaped}`, "i"),
+    new RegExp(`${escaped}[^"]{0,120}"([^"]{1,120})"`, "i"),
+    new RegExp(`\\["([^"]{1,120})",null,null,[^\\]]{0,40}${escaped}`, "i"),
+  ];
+  for (const re of patterns) {
+    const m = html.match(re);
+    const name = (m?.[1] || "").trim();
+    if (name && name.length > 1 && name !== id && !/^https?:/i.test(name)) {
+      return name.replace(/\s+/g, " ").slice(0, 120);
+    }
+  }
+  return fallback;
+}
+
 async function listViaHtml(folderId: string, maxFiles: number): Promise<{
   files: DriveFile[];
   subfolders: Array<{ id: string; name: string }>;
   folderTitle: string;
 }> {
-  const url = `https://drive.google.com/drive/folders/${folderId}`;
-  const res = await fetch(url, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (compatible; WordPressAutomationBot/1.0; +https://github.com/)",
-    },
-    signal: AbortSignal.timeout(45_000),
+  const html = await fetchFolderHtml(folderId);
+  const folderTitle = extractTitle(html);
+
+  const fileIds = collectIds(html, "file").slice(0, maxFiles);
+  const subfolderIds = collectIds(html, "folder", folderId).slice(0, 40);
+
+  // Embedded view often has: <a href=".../file/d/ID/...">filename.jpg</a>
+  const namedFiles = new Map<string, string>();
+  const namedFileRe =
+    /href="[^"]*\/file\/d\/([a-zA-Z0-9_-]{25,})[^"]*"[^>]*>([^<]{1,200})</gi;
+  let fm: RegExpExecArray | null;
+  while ((fm = namedFileRe.exec(html))) {
+    const id = fm[1]!;
+    const name = fm[2]!.trim();
+    if (name) namedFiles.set(id, name);
+  }
+
+  const files: DriveFile[] = fileIds.map((id, i) => {
+    const name = namedFiles.get(id) || `drive-image-${i + 1}.jpg`;
+    const mimeType = IMAGE_MIME_HINTS.test(name)
+      ? name.toLowerCase().endsWith(".png")
+        ? "image/png"
+        : name.toLowerCase().endsWith(".webp")
+          ? "image/webp"
+          : name.toLowerCase().endsWith(".gif")
+            ? "image/gif"
+            : "image/jpeg"
+      : "image/jpeg";
+    return { id, name, mimeType };
   });
-  if (!res.ok) {
-    throw new Error(`Could not open Drive folder (${res.status}).`);
-  }
-  const html = await res.text();
-  const titleRaw =
-    html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? "";
-  const folderTitle = titleRaw
-    .replace(/\s*-\s*Google Drive\s*$/i, "")
-    .replace(/\s*–\s*Google Drive\s*$/i, "")
-    .trim();
 
-  const fileIds = new Set<string>();
-  const fileRe = /\/file\/d\/([a-zA-Z0-9_-]{20,})/g;
-  let m: RegExpExecArray | null;
-  while ((m = fileRe.exec(html)) && fileIds.size < maxFiles) {
-    fileIds.add(m[1]!);
-  }
+  const subfolders = subfolderIds.map((id) => ({
+    id,
+    name: guessNameNearId(html, id, id),
+  }));
 
-  const subfolderIds = new Set<string>();
-  const folderRe = /\/folders\/([a-zA-Z0-9_-]{20,})/g;
-  while ((m = folderRe.exec(html)) && subfolderIds.size < 40) {
-    if (m[1] !== folderId) subfolderIds.add(m[1]!);
-  }
-
-  return {
-    files: [...fileIds].slice(0, maxFiles).map((id, i) => ({
-      id,
-      name: `drive-image-${i + 1}.jpg`,
-      mimeType: "image/jpeg",
-    })),
-    subfolders: [...subfolderIds].map((id) => ({ id, name: id })),
-    folderTitle,
-  };
+  return { files, subfolders, folderTitle };
 }
 
 function isImageFile(f: DriveFile): boolean {
@@ -93,7 +187,7 @@ function isImageFile(f: DriveFile): boolean {
 }
 
 function isFolder(f: DriveFile): boolean {
-  return f.mimeType === "application/vnd.google-apps.folder";
+  return f.mimeType === FOLDER_MIME;
 }
 
 /**
@@ -120,7 +214,7 @@ export async function listDriveFolderImages(
   const htmlListed = await listViaHtml(folderId, maxFiles);
   if (htmlListed.files.length === 0) {
     throw new Error(
-      "No images found in Drive folder. Ensure the folder is public, or set GOOGLE_DRIVE_API_KEY."
+      "No images found in Drive folder. Ensure the folder is public (“Anyone with the link”), or set GOOGLE_DRIVE_API_KEY on Railway."
     );
   }
   return htmlListed.files.map((f) => ({
@@ -147,7 +241,7 @@ export async function listDriveFolderImagesRecursive(
   const visited = new Set<string>();
 
   async function walk(folderId: string, folderLabel: string, depth: number) {
-    if (out.length >= maxFiles || visited.has(folderId) || depth > 4) return;
+    if (out.length >= maxFiles || visited.has(folderId) || depth > 5) return;
     visited.add(folderId);
 
     if (apiKey) {
@@ -176,11 +270,13 @@ export async function listDriveFolderImagesRecursive(
 
     const htmlListed = await listViaHtml(folderId, maxFiles);
     const label =
-      depth === 0
-        ? folderLabel
-        : htmlListed.folderTitle || folderLabel;
+      depth === 0 ? folderLabel : htmlListed.folderTitle || folderLabel;
+
     for (const file of htmlListed.files) {
       if (out.length >= maxFiles) break;
+      if (!isImageFile(file) && !IMAGE_MIME_HINTS.test(file.name)) {
+        // Still accept ids discovered as files from Drive HTML
+      }
       out.push({
         ...file,
         folderLabel: label || undefined,
@@ -189,8 +285,9 @@ export async function listDriveFolderImagesRecursive(
 
     for (const sub of htmlListed.subfolders) {
       if (out.length >= maxFiles) break;
-      // Child walk reads its own <title> as folderLabel (e.g. "1. Homepage")
-      await walk(sub.id, "", depth + 1);
+      const childLabel =
+        sub.name && sub.name !== sub.id ? sub.name : "";
+      await walk(sub.id, childLabel, depth + 1);
     }
   }
 
@@ -198,7 +295,7 @@ export async function listDriveFolderImagesRecursive(
 
   if (out.length === 0) {
     throw new Error(
-      "No images found in Drive folder (including subfolders). Share the folder as “Anyone with the link can view”, or set GOOGLE_DRIVE_API_KEY."
+      "No images found in Drive folder (including subfolders). Share as “Anyone with the link can view”, open the parent Website Images folder link (not Shared with me only), or set GOOGLE_DRIVE_API_KEY on Railway."
     );
   }
 
@@ -225,7 +322,16 @@ export async function downloadDriveFile(fileId: string): Promise<{
     res.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length < 512) {
-    throw new Error(`Drive file ${fileId} looks empty or blocked.`);
+    throw new Error(
+      `Drive file ${fileId} looks empty or blocked (often private sharing). Set link sharing to Anyone with the link.`
+    );
+  }
+  // Drive sometimes returns an HTML interstitial instead of the file
+  const head = buffer.subarray(0, 64).toString("utf8").toLowerCase();
+  if (head.includes("<!doctype html") || head.includes("<html")) {
+    throw new Error(
+      `Drive blocked download for ${fileId} (got HTML login/interstitial). Share the file/folder as Anyone with the link can view.`
+    );
   }
   return { buffer, mimeType: contentType };
 }
