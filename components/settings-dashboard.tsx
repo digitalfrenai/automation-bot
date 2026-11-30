@@ -776,6 +776,38 @@ export function SettingsDashboard() {
     setLogs((prev) => [...prev, entry]);
   }, []);
 
+  const fetchWithRetry = async (
+    input: string,
+    init: RequestInit,
+    attempts = 3
+  ): Promise<Response> => {
+    let lastError: unknown;
+    for (let i = 0; i < attempts; i++) {
+      try {
+        return await fetch(input, init);
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message.toLowerCase() : "";
+        const transient =
+          msg.includes("fetch failed") ||
+          msg.includes("network") ||
+          msg.includes("timeout") ||
+          msg.includes("econnreset") ||
+          msg.includes("socket");
+        if (!transient || i === attempts - 1) throw err;
+        appendLog({
+          timestamp: new Date().toISOString(),
+          level: "warn",
+          message: `Network blip starting request (attempt ${i + 1}/${attempts}) — retrying…`,
+        });
+        await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("fetch failed");
+  };
+
   const streamPipeline = async (
     endpoint: string,
     body: Record<string, unknown>,
@@ -801,7 +833,7 @@ export function SettingsDashboard() {
     let completed = false;
 
     try {
-      const saveRes = await fetch("/api/config", {
+      const saveRes = await fetchWithRetry("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
@@ -820,7 +852,7 @@ export function SettingsDashboard() {
         return false;
       }
 
-      const res = await fetch(endpoint, {
+      const res = await fetchWithRetry(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -925,12 +957,15 @@ export function SettingsDashboard() {
       appendLog({
         timestamp: new Date().toISOString(),
         level: "error",
-        message: `Pipeline stream disconnected (${detail}). Re-run Phase 1 or continue with Phase 2/3 — completed steps are saved.`,
+        message:
+          detail.toLowerCase() === "fetch failed"
+            ? "fetch failed — could not start the next phase request (transient network/Railway). Finished pages are kept; re-run Phase 2/3 for the remaining page."
+            : `Pipeline stream disconnected (${detail}). Finished pages are kept — re-run the same phase for remaining pages.`,
       });
       setBanner({
         type: "error",
         message:
-          "Pipeline stream disconnected (often Railway/ngrok timeout). Retry the same phase.",
+          "Network error between pages. Re-run Phase 2/3 for the page that failed — earlier pages are saved.",
       });
       failed = true;
     } finally {
