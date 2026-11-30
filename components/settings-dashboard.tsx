@@ -79,6 +79,7 @@ type FormState = {
   blogRunImagePaths: string[];
   blogImagesDriveFolderUrl: string;
   pageImageUploadPaths: string[];
+  pageImageLibraryByPage: Record<string, string[]>;
   pageImagesDriveFolderUrl: string;
   updateMaxAgeDays: number;
   updateRequireApproval: boolean;
@@ -158,6 +159,7 @@ const initialForm: FormState = {
   blogRunImagePaths: [],
   blogImagesDriveFolderUrl: "",
   pageImageUploadPaths: [],
+  pageImageLibraryByPage: {},
   pageImagesDriveFolderUrl: "",
   updateMaxAgeDays: 90,
   updateRequireApproval: true,
@@ -373,6 +375,7 @@ export function SettingsDashboard() {
             blogRunImagePaths: data.config.blogRunImagePaths ?? [],
             blogImagesDriveFolderUrl: data.config.blogImagesDriveFolderUrl ?? "",
             pageImageUploadPaths: data.config.pageImageUploadPaths ?? [],
+            pageImageLibraryByPage: data.config.pageImageLibraryByPage ?? {},
             pageImagesDriveFolderUrl: data.config.pageImagesDriveFolderUrl ?? "",
             updateMaxAgeDays: data.config.updateMaxAgeDays ?? 90,
             updateRequireApproval: data.config.updateRequireApproval !== false,
@@ -636,7 +639,10 @@ export function SettingsDashboard() {
         setBanner({ type: "error", message: data.error ?? "Page image upload failed." });
         return;
       }
-      patch({ pageImageUploadPaths: data.paths ?? [] });
+      patch({
+        pageImageUploadPaths: data.paths ?? [],
+        pageImageLibraryByPage: data.byPage ?? form.pageImageLibraryByPage,
+      });
       setBanner({
         type: "success",
         message: `Saved ${data.added ?? 0} page image(s). Save configuration to keep Drive URL.`,
@@ -654,7 +660,7 @@ export function SettingsDashboard() {
         setBanner({ type: "error", message: data.error ?? "Could not clear page images." });
         return;
       }
-      patch({ pageImageUploadPaths: [] });
+      patch({ pageImageUploadPaths: [], pageImageLibraryByPage: {} });
       setBanner({ type: "success", message: "Page images cleared." });
     } catch {
       setBanner({ type: "error", message: "Could not clear page images." });
@@ -699,7 +705,18 @@ export function SettingsDashboard() {
       if (target === "blog") {
         patch({ blogRunImagePaths: data.paths ?? [] });
       } else {
-        patch({ pageImageUploadPaths: data.paths ?? [] });
+        const byPage =
+          (data.byPage as Record<string, string[]> | undefined) ?? {};
+        const matched = Object.keys(byPage).length;
+        patch({
+          pageImageUploadPaths: data.paths ?? [],
+          pageImageLibraryByPage: byPage,
+        });
+        setBanner({
+          type: "success",
+          message: `Imported ${data.downloaded ?? 0} image(s) from Drive${matched ? ` across ${matched} page folder(s)` : ""}.`,
+        });
+        return;
       }
       setBanner({
         type: "success",
@@ -1672,9 +1689,10 @@ export function SettingsDashboard() {
                 Site page images (optional)
               </h3>
               <p className="mt-1 text-xs text-muted">
-                Use either a public Google Drive folder URL, local uploads, or both.
-                Images fill Phase 2/3 page slots in order and skip Grok image generation.
-                Folder must be shared as “Anyone with the link can view”.
+                Use a public Google Drive folder URL, local uploads, or both. Nested
+                folders like <code className="text-[11px]">1. Homepage</code> /
+                <code className="text-[11px]">2. About Us</code> map to matching
+                pages. Folder must be “Anyone with the link can view”.
               </p>
               <Field label="Google Drive folder URL">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1695,8 +1713,8 @@ export function SettingsDashboard() {
                   </button>
                 </div>
                 <p className="mt-1 text-xs text-muted">
-                  Paste a folder link, then Import (or Save and run Phase 2 — Drive
-                  imports automatically if no local uploads are set yet).
+                  Paste the parent “Website Images” folder, then Import (or Save and
+                  run Phase 2 — auto-imports if no images are stored yet).
                 </p>
               </Field>
               <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-slate-50 px-4 py-6 text-center hover:bg-slate-100">
@@ -1719,21 +1737,53 @@ export function SettingsDashboard() {
                     {form.pageImageUploadPaths.length} file(s) ready for Phase 2 (Grok
                     images skipped when this list is set).
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {form.pageImageUploadPaths.map((p) => (
-                      <div
-                        key={p}
-                        className="overflow-hidden rounded-lg border border-border bg-slate-50"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={uploadPreviewUrl(p)}
-                          alt="Page image"
-                          className="h-24 w-auto max-w-[160px] object-cover"
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  {Object.keys(form.pageImageLibraryByPage).length > 0 ? (
+                    <div className="space-y-3">
+                      {Object.entries(form.pageImageLibraryByPage).map(
+                        ([page, paths]) => (
+                          <div key={page}>
+                            <p className="mb-1 text-xs font-medium text-slate-700">
+                              {page}{" "}
+                              <span className="font-normal text-muted">
+                                ({paths.length})
+                              </span>
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {paths.map((p) => (
+                                <div
+                                  key={p}
+                                  className="overflow-hidden rounded-lg border border-border bg-slate-50"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={uploadPreviewUrl(p)}
+                                    alt={`${page} image`}
+                                    className="h-20 w-auto max-w-[140px] object-cover"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {form.pageImageUploadPaths.map((p) => (
+                        <div
+                          key={p}
+                          className="overflow-hidden rounded-lg border border-border bg-slate-50"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={uploadPreviewUrl(p)}
+                            alt="Page image"
+                            className="h-24 w-auto max-w-[160px] object-cover"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="text-xs font-medium text-red-600 hover:text-red-700"

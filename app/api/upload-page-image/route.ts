@@ -6,11 +6,17 @@ import {
   getPageImageUploadDir,
   pageImagePublicPath,
 } from "@/lib/asset-upload-storage";
+import {
+  allPageImagePaths,
+  emptyPageImageLibrary,
+  parsePageImageLibrary,
+  serializePageImageLibrary,
+} from "@/lib/page-image-library-store";
 import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
-import { parseStringArray, SINGLE_CONFIG_ID } from "@/lib/site-config";
+import { SINGLE_CONFIG_ID } from "@/lib/site-config";
 
 const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 24;
+const MAX_FILES = 48;
 
 export async function POST(request: NextRequest) {
   try {
@@ -29,13 +35,13 @@ export async function POST(request: NextRequest) {
     const existing = await prisma.siteConfig.findUnique({
       where: { id: SINGLE_CONFIG_ID },
     });
-    const current = replace
-      ? []
-      : parseStringArray(existing?.pageImageUploadPaths).slice(0, MAX_FILES);
+    const lib = replace
+      ? emptyPageImageLibrary()
+      : parsePageImageLibrary(existing?.pageImageUploadPaths);
 
     const added: string[] = [];
     for (const file of files) {
-      if (current.length + added.length >= MAX_FILES) break;
+      if (allPageImagePaths(lib).length + added.length >= MAX_FILES) break;
       if (file.size > MAX_BYTES) {
         return NextResponse.json(
           { error: `Image ${file.name} exceeds 8MB.` },
@@ -48,13 +54,21 @@ export async function POST(request: NextRequest) {
       added.push(pageImagePublicPath(filename));
     }
 
-    const merged = [...current, ...added].slice(0, MAX_FILES);
+    const next = {
+      flat: [...lib.flat, ...added],
+      byPage: lib.byPage,
+    };
     await prisma.siteConfig.update({
       where: { id: SINGLE_CONFIG_ID },
-      data: { pageImageUploadPaths: merged },
+      data: { pageImageUploadPaths: serializePageImageLibrary(next) },
     });
 
-    return NextResponse.json({ ok: true, paths: merged, added: added.length });
+    return NextResponse.json({
+      ok: true,
+      paths: allPageImagePaths(next),
+      byPage: next.byPage,
+      added: added.length,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Upload failed.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -65,7 +79,9 @@ export async function DELETE() {
   try {
     await prisma.siteConfig.update({
       where: { id: SINGLE_CONFIG_ID },
-      data: { pageImageUploadPaths: [] },
+      data: {
+        pageImageUploadPaths: serializePageImageLibrary(emptyPageImageLibrary()),
+      },
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

@@ -10,7 +10,6 @@ type JsonArrayColumn =
   | "pagesToBuild"
   | "blogRunKeywords"
   | "blogRunImagePaths"
-  | "pageImageUploadPaths"
   | "socialPlatforms";
 
 const ARRAY_COLUMNS: JsonArrayColumn[] = [
@@ -20,7 +19,6 @@ const ARRAY_COLUMNS: JsonArrayColumn[] = [
   "pagesToBuild",
   "blogRunKeywords",
   "blogRunImagePaths",
-  "pageImageUploadPaths",
   "socialPlatforms",
 ];
 
@@ -162,6 +160,38 @@ async function repairScaffoldPageIds(configId: string): Promise<void> {
   }
 }
 
+function isValidPageImageLibraryJson(trimmed: string): boolean {
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) return true;
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>;
+      if ("flat" in obj || "byPage" in obj) return true;
+      // plain map of page → paths[]
+      return Object.values(obj).every(
+        (v) =>
+          Array.isArray(v) && v.every((p) => typeof p === "string" || p == null)
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function repairPageImageUploadPaths(configId: string): Promise<void> {
+  const raw = await readColumnText("pageImageUploadPaths", configId);
+  if (raw === null || raw === undefined) return;
+  const trimmed = String(raw).trim();
+  if (trimmed === "" || !isValidPageImageLibraryJson(trimmed)) {
+    await writeColumnText(
+      "pageImageUploadPaths",
+      configId,
+      JSON.stringify({ flat: [], byPage: {} })
+    );
+  }
+}
+
 /**
  * Repair corrupted SiteConfig JSON columns (empty strings or invalid JSON).
  * Must use raw SQL — Prisma findUnique cannot read a row with bad Json values.
@@ -188,5 +218,11 @@ export async function ensureSiteConfigJsonIntegrity(
     await repairScaffoldPageIds(configId);
   } catch (err) {
     console.error("[ensureSiteConfigJsonIntegrity] scaffoldPageIds", err);
+  }
+
+  try {
+    await repairPageImageUploadPaths(configId);
+  } catch (err) {
+    console.error("[ensureSiteConfigJsonIntegrity] pageImageUploadPaths", err);
   }
 }

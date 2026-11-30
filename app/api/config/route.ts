@@ -5,6 +5,7 @@ import {
   SINGLE_CONFIG_ID,
   normalizeMaintenanceSettings,
   parseStringArray,
+  pageImageLibraryFromInput,
   siteConfigToClient,
   type SiteConfigInput,
 } from "@/lib/site-config";
@@ -39,7 +40,7 @@ function buildConfigData(body: SiteConfigInput) {
     blogRunKeywords: parseStringArray(body.blogRunKeywords),
     blogRunImagePaths: parseStringArray(body.blogRunImagePaths).slice(0, 3),
     blogImagesDriveFolderUrl: body.blogImagesDriveFolderUrl?.trim() || null,
-    pageImageUploadPaths: parseStringArray(body.pageImageUploadPaths),
+    pageImageUploadPaths: pageImageLibraryFromInput(body),
     pageImagesDriveFolderUrl: body.pageImagesDriveFolderUrl?.trim() || null,
     ...maintenance,
     ...(body.status ? { status: body.status } : {}),

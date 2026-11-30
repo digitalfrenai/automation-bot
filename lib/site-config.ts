@@ -1,4 +1,9 @@
 import type { SiteStatus } from "@prisma/client";
+import {
+  allPageImagePaths,
+  parsePageImageLibrary,
+  serializePageImageLibrary,
+} from "@/lib/page-image-library-store";
 
 export const DEFAULT_PAGES = [
   "Home",
@@ -41,7 +46,8 @@ export type SiteConfigInput = {
   blogRunKeywords?: string[];
   blogRunImagePaths?: string[];
   blogImagesDriveFolderUrl?: string | null;
-  pageImageUploadPaths?: string[];
+  pageImageUploadPaths?: string[] | { flat?: string[]; byPage?: Record<string, string[]> };
+  pageImageLibraryByPage?: Record<string, string[]>;
   pageImagesDriveFolderUrl?: string | null;
   updateMaxAgeDays?: number;
   updateRequireApproval?: boolean;
@@ -153,8 +159,35 @@ export function siteConfigToClient(config: {
     socialPlatforms: parseStringArray(config.socialPlatforms),
     blogRunKeywords: parseStringArray(config.blogRunKeywords),
     blogRunImagePaths: parseStringArray(config.blogRunImagePaths),
-    pageImageUploadPaths: parseStringArray(config.pageImageUploadPaths),
+    ...(() => {
+      const lib = parsePageImageLibrary(config.pageImageUploadPaths);
+      return {
+        pageImageUploadPaths: allPageImagePaths(lib),
+        pageImageLibraryByPage: lib.byPage,
+      };
+    })(),
   };
+}
+
+/** Persist page image library from dashboard save payload. */
+export function pageImageLibraryFromInput(body: SiteConfigInput) {
+  const byPage =
+    body.pageImageLibraryByPage &&
+    typeof body.pageImageLibraryByPage === "object" &&
+    !Array.isArray(body.pageImageLibraryByPage)
+      ? body.pageImageLibraryByPage
+      : {};
+  const flatFromBody = Array.isArray(body.pageImageUploadPaths)
+    ? body.pageImageUploadPaths.filter(
+        (p): p is string => typeof p === "string" && p.trim() !== ""
+      )
+    : parsePageImageLibrary(body.pageImageUploadPaths).flat;
+
+  // Paths already assigned to a page should not stay in flat.
+  const assigned = new Set(Object.values(byPage).flat());
+  const flat = flatFromBody.filter((p) => !assigned.has(p));
+
+  return serializePageImageLibrary({ flat, byPage });
 }
 
 export function normalizeMaintenanceSettings(body: SiteConfigInput) {

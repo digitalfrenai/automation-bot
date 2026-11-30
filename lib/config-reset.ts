@@ -2,6 +2,10 @@ import fs from "fs/promises";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  allPageImagePaths,
+  parsePageImageLibrary,
+} from "@/lib/page-image-library-store";
 import { SINGLE_CONFIG_ID } from "@/lib/site-config";
 import { resolveStoredThemePath } from "@/lib/theme-upload-storage";
 
@@ -67,9 +71,9 @@ export async function resetAllDashboardState(configId: string = SINGLE_CONFIG_ID
   const blogImages = Array.isArray(config.blogRunImagePaths)
     ? (config.blogRunImagePaths as string[])
     : [];
-  const pageImages = Array.isArray(config.pageImageUploadPaths)
-    ? (config.pageImageUploadPaths as string[])
-    : [];
+  const pageImages = allPageImagePaths(
+    parsePageImageLibrary(config.pageImageUploadPaths)
+  );
 
   await deleteUploadPaths([
     config.businessLogoFilePath ?? "",

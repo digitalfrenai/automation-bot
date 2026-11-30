@@ -5,7 +5,13 @@ import { importImagesFromDriveFolder } from "@/lib/drive-image-import";
 import type { LogSink } from "@/lib/pipeline-logger";
 import { createPipelineLogger } from "@/lib/pipeline-logger";
 import type { PageImageSlot, UploadedPageImage } from "@/lib/page-image-enrichment";
-import { parseStringArray } from "@/lib/site-config";
+import {
+  allPageImagePaths,
+  pageImageLibraryCount,
+  parsePageImageLibrary,
+  pathsForPage,
+  serializePageImageLibrary,
+} from "@/lib/page-image-library-store";
 import { resolveStoredPageImagePath } from "@/lib/asset-upload-storage";
 import { uploadWordPressMedia } from "@/lib/wordpress-media";
 import { titleToSlug } from "@/lib/wordpress-client";
@@ -18,9 +24,9 @@ function mimeForPath(filePath: string): string {
   return "image/jpeg";
 }
 
-function pageImagePaths(config: LoadedSiteConfig): string[] {
+function readLibrary(config: LoadedSiteConfig) {
   const row = config as LoadedSiteConfig & { pageImageUploadPaths?: unknown };
-  return parseStringArray(row.pageImageUploadPaths);
+  return parsePageImageLibrary(row.pageImageUploadPaths);
 }
 
 function pageImagesDriveUrl(config: LoadedSiteConfig): string {
@@ -31,38 +37,45 @@ function pageImagesDriveUrl(config: LoadedSiteConfig): string {
 }
 
 export function hasPageImageLibrary(config: LoadedSiteConfig): boolean {
-  return pageImagePaths(config).length > 0;
+  return pageImageLibraryCount(readLibrary(config)) > 0;
 }
 
 /**
  * If uploads are empty but a Drive folder URL is saved, import images once
- * so Phase 2 can use them without a manual "Import from Drive" click.
+ * (recursive + per-page folder matching).
  */
 export async function ensurePageImageLibraryFromDrive(
   config: LoadedSiteConfig,
   onLog?: LogSink
 ): Promise<LoadedSiteConfig> {
-  if (pageImagePaths(config).length > 0) return config;
+  if (hasPageImageLibrary(config)) return config;
   const folderUrl = pageImagesDriveUrl(config);
   if (!folderUrl) return config;
 
   const log = createPipelineLogger(onLog ?? (() => undefined));
   try {
-    log.info("Page images: importing from Google Drive folder…", {
-      phase: "phase2",
-    });
+    log.info(
+      "Page images: importing from Google Drive folder (including subfolders)…",
+      { phase: "phase2" }
+    );
     const result = await importImagesFromDriveFolder({
       folderUrl,
       target: "page",
       replace: true,
     });
+    const byPageCount = Object.keys(result.byPage ?? {}).length;
     log.info(
-      `Page images: imported ${result.downloaded} file(s) from Drive (${result.paths.length} ready).`,
+      `Page images: imported ${result.downloaded} file(s) from Drive (${result.paths.length} ready${byPageCount ? `, ${byPageCount} page folder(s) matched` : ""}).`,
       { phase: "phase2" }
     );
     return {
       ...config,
-      pageImageUploadPaths: result.paths,
+      pageImageUploadPaths:
+        result.library ??
+        serializePageImageLibrary({
+          flat: [],
+          byPage: result.byPage ?? {},
+        }),
       pageImagesDriveFolderUrl: folderUrl,
     } as LoadedSiteConfig;
   } catch (err) {
@@ -81,7 +94,8 @@ export async function fillSlotsFromUploadedLibrary(
   onLog?: LogSink,
   logPhase: "phase2" | "phase4" = "phase2"
 ): Promise<UploadedPageImage[]> {
-  const paths = pageImagePaths(config);
+  const lib = readLibrary(config);
+  const paths = pathsForPage(lib, pageTitle);
   if (paths.length === 0 || slots.length === 0) {
     return [];
   }
@@ -89,6 +103,10 @@ export async function fillSlotsFromUploadedLibrary(
   const log = createPipelineLogger(onLog ?? (() => undefined));
   const slugBase = titleToSlug(pageTitle) || "page";
   const uploaded: UploadedPageImage[] = [];
+  const source =
+    paths === lib.flat || (lib.flat.length > 0 && paths.every((p) => lib.flat.includes(p)))
+      ? "shared pool"
+      : `folder matched to "${pageTitle}"`;
 
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i]!;
@@ -114,10 +132,14 @@ export async function fillSlotsFromUploadedLibrary(
 
   if (uploaded.length > 0) {
     log.info(
-      `Page images: used ${uploaded.length} uploaded library file(s) (no Grok image generation).`,
+      `Page images: used ${uploaded.length} library file(s) for "${pageTitle}" (${source}; no Grok images).`,
       { phase: logPhase, pageTitle }
     );
   }
 
   return uploaded;
+}
+
+export function flattenPageImagePaths(config: LoadedSiteConfig): string[] {
+  return allPageImagePaths(readLibrary(config));
 }
