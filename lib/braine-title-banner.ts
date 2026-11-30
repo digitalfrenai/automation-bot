@@ -52,6 +52,7 @@ async function saveBraineTitleBannerMeta(
     if (result.banner?.trim()) return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : "";
+    // 500 usually means an older bridge rejected the meta write shape — still try reinstall/retry.
     if (!message.includes("404")) {
       log.warn(`Title banner REST route failed: ${message}`, {
         phase,
@@ -84,8 +85,9 @@ async function saveBraineTitleBannerMeta(
     );
   }
 
+  // Featured image is already set; title band CSS may still work after a manual bridge update.
   log.warn(
-    "Install wordpress-bot-rest-bridge.php in wp-content/mu-plugins/ (SFTP auto-install or manual upload), then re-run the phase.",
+    "Braine title band meta not updated via REST. Featured image is set. Add SFTP (auto-install bridge) or upload resources/wordpress-bot-rest-bridge.php to wp-content/mu-plugins/, then re-run Phase 2 for this page.",
     { phase, pageId: contentId }
   );
   return false;

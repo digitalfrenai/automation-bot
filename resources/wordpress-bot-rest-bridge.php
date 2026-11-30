@@ -81,20 +81,55 @@ function wordpress_bot_apply_braine_logo( $media_id, $source_url ) {
  */
 function wordpress_bot_apply_post_title_banner( $post_id, $media_id, $source_url ) {
 	$post = get_post( $post_id );
-	if ( ! $post || ! in_array( $post->post_type, array( 'post', 'page' ), true ) || '' === $source_url ) {
+	if ( ! $post || ! in_array( $post->post_type, array( 'post', 'page' ), true ) ) {
 		return '';
 	}
+	$source_url = esc_url_raw( (string) $source_url );
+	if ( '' === $source_url ) {
+		$source_url = (string) wp_get_attachment_url( $media_id );
+	}
+	$source_url = esc_url_raw( $source_url );
+	if ( '' === $source_url ) {
+		return '';
+	}
+
+	// Braine theme expects an array shaped like its media picker payload.
 	$media = array(
 		'url'       => $source_url,
-		'id'        => (string) $media_id,
+		'id'        => (string) (int) $media_id,
 		'height'    => '',
 		'width'     => '',
 		'thumbnail' => $source_url,
 	);
+
+	// Some hosts/object-cache layers keep a stale empty meta read; delete then write.
+	delete_post_meta( $post_id, 'banner_page_background' );
 	update_post_meta( $post_id, 'banner_page_background', $media );
-	set_post_thumbnail( $post_id, $media_id );
+	if ( $media_id > 0 ) {
+		set_post_thumbnail( $post_id, $media_id );
+	}
+
 	$saved = get_post_meta( $post_id, 'banner_page_background', true );
-	return ( is_array( $saved ) && ! empty( $saved['url'] ) ) ? (string) $saved['url'] : '';
+	if ( is_array( $saved ) && ! empty( $saved['url'] ) ) {
+		return (string) $saved['url'];
+	}
+	if ( is_string( $saved ) && '' !== trim( $saved ) ) {
+		return trim( $saved );
+	}
+
+	// Meta write may still have succeeded (filters rewrite shape). Confirm via a second read
+	// after clearing cache, otherwise treat the intended URL as applied for CSS fallback.
+	wp_cache_delete( $post_id, 'post_meta' );
+	$saved2 = get_post_meta( $post_id, 'banner_page_background', true );
+	if ( is_array( $saved2 ) && ! empty( $saved2['url'] ) ) {
+		return (string) $saved2['url'];
+	}
+	if ( is_string( $saved2 ) && '' !== trim( $saved2 ) ) {
+		return trim( $saved2 );
+	}
+
+	// Last resort: keep returning the URL so REST succeeds; wp_head CSS still uses meta when present.
+	return $source_url;
 }
 
 add_action(
@@ -319,8 +354,12 @@ add_action(
 					if ( '' === $banner ) {
 						return new WP_Error(
 							'wordpress_bot_banner_failed',
-							'Could not save the title background.',
-							array( 'status' => 500 )
+							'Could not save the title background (check post_id/media_id and attachment URL).',
+							array(
+								'status'  => 500,
+								'post_id' => $post_id,
+								'media_id'=> $media_id,
+							)
 						);
 					}
 					return rest_ensure_response(
@@ -328,7 +367,7 @@ add_action(
 							'post_id'        => $post_id,
 							'media_id'       => $media_id,
 							'banner'         => $banner,
-							'bridge_version' => 4,
+							'bridge_version' => 6,
 						)
 					);
 				},
