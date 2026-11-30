@@ -779,7 +779,7 @@ export function SettingsDashboard() {
   const fetchWithRetry = async (
     input: string,
     init: RequestInit,
-    attempts = 3
+    attempts = 5
   ): Promise<Response> => {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
@@ -793,14 +793,15 @@ export function SettingsDashboard() {
           msg.includes("network") ||
           msg.includes("timeout") ||
           msg.includes("econnreset") ||
-          msg.includes("socket");
+          msg.includes("socket") ||
+          msg.includes("failed to fetch");
         if (!transient || i === attempts - 1) throw err;
         appendLog({
           timestamp: new Date().toISOString(),
           level: "warn",
           message: `Network blip starting request (attempt ${i + 1}/${attempts}) — retrying…`,
         });
-        await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
       }
     }
     throw lastError instanceof Error
@@ -812,7 +813,12 @@ export function SettingsDashboard() {
     endpoint: string,
     body: Record<string, unknown>,
     successMessage: string,
-    options?: { appendLogs?: boolean; manageRunningState?: boolean }
+    options?: {
+      appendLogs?: boolean;
+      manageRunningState?: boolean;
+      /** Skip POST /api/config — use during multi-page loops after an initial save. */
+      skipConfigSave?: boolean;
+    }
   ): Promise<boolean> => {
     const manageRunning = options?.manageRunningState !== false;
     if (manageRunning) {
@@ -833,24 +839,29 @@ export function SettingsDashboard() {
     let completed = false;
 
     try {
-      const saveRes = await fetchWithRetry("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      if (!saveRes.ok) {
-        const saveData = await saveRes.json();
-        const message = saveData.error ?? "Save configuration before launching.";
-        setPipelineStatus("FAILED");
-        appendLog({
-          timestamp: new Date().toISOString(),
-          level: "error",
-          message,
+      if (!options?.skipConfigSave) {
+        const saveRes = await fetchWithRetry("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(form),
         });
-        setBanner({ type: "error", message });
-        failed = true;
-        return false;
+        if (!saveRes.ok) {
+          const saveData = await saveRes.json();
+          const message = saveData.error ?? "Save configuration before launching.";
+          setPipelineStatus("FAILED");
+          appendLog({
+            timestamp: new Date().toISOString(),
+            level: "error",
+            message,
+          });
+          setBanner({ type: "error", message });
+          failed = true;
+          return false;
+        }
       }
+
+      // Brief pause helps when Railway is still closing the previous long SSE.
+      await new Promise((r) => setTimeout(r, 400));
 
       const res = await fetchWithRetry(endpoint, {
         method: "POST",
@@ -900,13 +911,15 @@ export function SettingsDashboard() {
 
           if (parsed.kind === "done") {
             completed = true;
-            setPipelineStatus("COMPLETED");
-            appendLog({
-              timestamp: new Date().toISOString(),
-              level: "info",
-              phase: "complete",
-              message: "Pipeline finished — status COMPLETED.",
-            });
+            if (!options?.appendLogs) {
+              setPipelineStatus("COMPLETED");
+              appendLog({
+                timestamp: new Date().toISOString(),
+                level: "info",
+                phase: "complete",
+                message: "Pipeline finished — status COMPLETED.",
+              });
+            }
             if (successMessage.trim()) {
               setBanner({
                 type: "success",
@@ -1005,12 +1018,31 @@ export function SettingsDashboard() {
           pageTitle,
         });
 
-        const ok = await streamPipeline(
-          endpoint,
-          { configId: SINGLE_CONFIG_ID, pageTitle },
-          i === pages.length - 1 ? successMessage : "",
-          { appendLogs: true, manageRunningState: false }
-        );
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+
+        let ok = false;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          ok = await streamPipeline(
+            endpoint,
+            { configId: SINGLE_CONFIG_ID, pageTitle },
+            "",
+            {
+              appendLogs: true,
+              manageRunningState: false,
+              skipConfigSave: i > 0 || attempt > 1,
+            }
+          );
+          if (ok) break;
+          appendLog({
+            timestamp: new Date().toISOString(),
+            level: "warn",
+            message: `${phaseLabel} for "${pageTitle}" failed to start (attempt ${attempt}/3).`,
+            pageTitle,
+          });
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+        }
 
         if (!ok) {
           setBanner({
@@ -1023,6 +1055,7 @@ export function SettingsDashboard() {
       }
 
       setPipelineStatus("COMPLETED");
+      setBanner({ type: "success", message: successMessage });
     } finally {
       setIsPipelineRunning(false);
       await loadJobHistory();
@@ -1065,31 +1098,65 @@ export function SettingsDashboard() {
           pageTitle,
         });
 
-        const p2 = await streamPipeline(
-          "/api/run-phase2",
-          { configId: SINGLE_CONFIG_ID, pageTitle },
-          "",
-          { appendLogs: true, manageRunningState: false }
-        );
-        if (!p2) {
-          setBanner({
-            type: "error",
-            message: `Stopped at Phase 2 for "${pageTitle}". Finished pages are saved.`,
-          });
-          setPipelineStatus("FAILED");
-          return;
+        // Give Railway a moment after a long page before opening the next SSE.
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, 2000));
         }
 
-        const p3 = await streamPipeline(
-          "/api/run-phase3",
-          { configId: SINGLE_CONFIG_ID, pageTitle },
-          i === pages.length - 1 ? "" : "",
-          { appendLogs: true, manageRunningState: false }
-        );
-        if (!p3) {
+        let pageOk = false;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          const p2 = await streamPipeline(
+            "/api/run-phase2",
+            { configId: SINGLE_CONFIG_ID, pageTitle },
+            "",
+            {
+              appendLogs: true,
+              manageRunningState: false,
+              skipConfigSave: true,
+            }
+          );
+          if (!p2) {
+            appendLog({
+              timestamp: new Date().toISOString(),
+              level: "warn",
+              phase: "phase2",
+              message: `Phase 2 for "${pageTitle}" did not start/finish (attempt ${attempt}/3).`,
+              pageTitle,
+            });
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+            continue;
+          }
+
+          const p3 = await streamPipeline(
+            "/api/run-phase3",
+            { configId: SINGLE_CONFIG_ID, pageTitle },
+            "",
+            {
+              appendLogs: true,
+              manageRunningState: false,
+              skipConfigSave: true,
+            }
+          );
+          if (!p3) {
+            appendLog({
+              timestamp: new Date().toISOString(),
+              level: "warn",
+              phase: "phase3",
+              message: `Phase 3 for "${pageTitle}" did not start/finish (attempt ${attempt}/3).`,
+              pageTitle,
+            });
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+            continue;
+          }
+
+          pageOk = true;
+          break;
+        }
+
+        if (!pageOk) {
           setBanner({
             type: "error",
-            message: `Stopped at Phase 3 for "${pageTitle}". Re-run Phase 3 for remaining pages.`,
+            message: `Stopped at "${pageTitle}" (${i + 1}/${pages.length}) after network retries. Earlier pages are saved — re-run Phases 2–3 to continue.`,
           });
           setPipelineStatus("FAILED");
           return;
@@ -1097,6 +1164,12 @@ export function SettingsDashboard() {
       }
 
       setPipelineStatus("COMPLETED");
+      appendLog({
+        timestamp: new Date().toISOString(),
+        level: "info",
+        phase: "complete",
+        message: "All selected pages finished Phases 2–3 — status COMPLETED.",
+      });
       setBanner({
         type: "success",
         message: "Phases 1–3 completed successfully.",
