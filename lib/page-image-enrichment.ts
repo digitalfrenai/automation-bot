@@ -37,6 +37,10 @@ import {
   type WpMediaItem,
 } from "@/lib/wordpress-media";
 import { isHomePage } from "@/lib/wordpress-page-roles";
+import {
+  parsePageImageLibrary,
+  pathsForPage,
+} from "@/lib/page-image-library-store";
 
 export type PageImageSlot = {
   id: string;
@@ -120,14 +124,18 @@ export function htmlHasUnfilledImagePlaceholders(html: string): boolean {
   return countSwappableImagesInHtml(html) > 0;
 }
 
+/** Max Grok-generated extras beyond library/theme fills (keeps pages from exploding). */
+const AI_EXTRA_IMAGE_CAP = 4;
+
 function planPageImageSlotsFromHtml(
   html: string,
   pageTitle: string,
   brief: Brief,
   matchDesignReference?: boolean,
-  brandColors?: string
+  brandColors?: string,
+  maxSlots?: number
 ): PageImageSlot[] {
-  const max = pageImagesMaxPerPage();
+  const max = Math.min(pageImagesMaxPerPage(), maxSlots ?? pageImagesMaxPerPage());
   const slots: PageImageSlot[] = [];
   const re = /<img\b([^>]*?)>/gi;
   let m: RegExpExecArray | null;
@@ -149,7 +157,7 @@ function planPageImageSlotsFromHtml(
       role: index === 0 ? "hero" : "section",
       aspectRatio: aspectRatioFromPlaceholdSrc(src, index),
       alt,
-      prompt: `${basePhotoRules(brief, matchDesignReference, brandColors)} Alternate angle for layout slot ${index + 1}. Match reference composition if provided.`,
+      prompt: `${basePhotoRules(brief, matchDesignReference, brandColors)} Alternate angle for layout slot ${index + 1}. Match reference composition if provided. Do not repeat the same scene as other slots.`,
     });
   }
   return slots;
@@ -161,17 +169,24 @@ export function resolvePageImageSlots(
   pageTitle: string,
   brief: Brief,
   matchDesignReference?: boolean,
-  brandColors?: string
+  brandColors?: string,
+  maxSlots?: number
 ): PageImageSlot[] {
   const fromHtml = planPageImageSlotsFromHtml(
     html,
     pageTitle,
     brief,
     matchDesignReference,
-    brandColors
+    brandColors,
+    maxSlots
   );
-  if (fromHtml.length > 0) return fromHtml;
-  return planPageImageSlots(pageTitle, brief, matchDesignReference, brandColors);
+  if (fromHtml.length > 0) {
+    if (maxSlots && fromHtml.length > maxSlots) return fromHtml.slice(0, maxSlots);
+    return fromHtml;
+  }
+  const planned = planPageImageSlots(pageTitle, brief, matchDesignReference, brandColors);
+  if (maxSlots && planned.length > maxSlots) return planned.slice(0, maxSlots);
+  return planned;
 }
 
 export function planPageImageSlots(
@@ -284,9 +299,28 @@ const LOGO_IMG_ATTR =
 
 function shouldSwapImgSrc(attrs: string, src: string): boolean {
   if (LOGO_IMG_ATTR.test(attrs)) return false;
+  if (/\blogo\b/i.test(src) && /\/wp-content\//i.test(src)) return false;
   if (isPlaceholderImgSrc(src)) return true;
   if (isThemeBundledImgSrc(src) && !/\blogo\b/i.test(src)) return true;
+  // Re-enrichment: replace prior uploads/media so a single Drive image is not left
+  // stamped across every slot from an older recycle run.
+  if (/\/wp-content\/uploads\//i.test(src)) return true;
   return false;
+}
+
+/** Keep first occurrence of each content image URL; drop later duplicates. */
+export function collapseDuplicateContentImages(html: string): string {
+  const seen = new Set<string>();
+  return html.replace(/<img\b([^>]*?)>/gi, (full, attrs: string) => {
+    if (LOGO_IMG_ATTR.test(attrs)) return full;
+    const srcMatch = attrs.match(/\bsrc=(["'])(.*?)\1/i);
+    const src = (srcMatch?.[2] ?? "").split("?")[0]?.trim() ?? "";
+    if (!src) return full;
+    if (/\blogo\b/i.test(src) && /\/wp-content\//i.test(src)) return full;
+    if (seen.has(src)) return "";
+    seen.add(src);
+    return full;
+  });
 }
 
 function stampImgAttrsWithMedia(
@@ -517,7 +551,9 @@ function applyUploadedImages(
     hasGutenbergBlocks(prepared.storage.html);
 
   if (useBlocks && prepared.format !== "elementor" && prepared.format !== "divi") {
-    const html = applyImagesAsBlockStorage(prepared.storage.html, images);
+    const html = collapseDuplicateContentImages(
+      applyImagesAsBlockStorage(prepared.storage.html, images)
+    );
     return {
       format: "gutenberg",
       storage: { format: "gutenberg", html },
@@ -526,7 +562,9 @@ function applyUploadedImages(
   }
 
   if (prepared.format === "html") {
-    const html = applyImagesToHtmlStorage(prepared.storage.html, images);
+    const html = collapseDuplicateContentImages(
+      applyImagesToHtmlStorage(prepared.storage.html, images)
+    );
     return {
       format: "html",
       storage: { format: "html", html },
@@ -535,7 +573,9 @@ function applyUploadedImages(
   }
 
   if (prepared.format === "gutenberg") {
-    const html = applyImagesAsBlockStorage(prepared.storage.html, images);
+    const html = collapseDuplicateContentImages(
+      applyImagesAsBlockStorage(prepared.storage.html, images)
+    );
     return {
       format: "gutenberg",
       storage: { format: "gutenberg", html },
@@ -723,19 +763,43 @@ export async function enrichPreparedContentWithPageImages(
   const brandColors = logoPalette
     ? `${logoPalette.primary}, ${logoPalette.secondary}, ${logoPalette.accent}`
     : undefined;
+
+  const log = createPipelineLogger(onLog ?? (() => undefined));
+  const pageImageLib = await import("@/lib/page-image-library");
+  let libraryConfig = config;
+  if (!pageImageLib.hasPageImageLibrary(libraryConfig)) {
+    libraryConfig = await pageImageLib.ensurePageImageLibraryFromDrive(
+      libraryConfig,
+      onLog
+    );
+  }
+  const hasLibrary = pageImageLib.hasPageImageLibrary(libraryConfig);
+  const libraryCount = pathsForPage(
+    parsePageImageLibrary(
+      (libraryConfig as LoadedSiteConfig & { pageImageUploadPaths?: unknown })
+        .pageImageUploadPaths
+    ),
+    pageTitle
+  ).length;
+  // Option 2: library images + a few unique Grok extras (not one image stamped 16 times).
+  const slotBudget = Math.min(
+    pageImagesMaxPerPage(),
+    Math.max(3, libraryCount + (pageImagesUseAi() ? AI_EXTRA_IMAGE_CAP : 0))
+  );
+
   const slots = resolvePageImageSlots(
     contentHtml,
     pageTitle,
     brief,
     matchDesignRef,
-    brandColors
+    brandColors,
+    slotBudget
   );
 
   if (slots.length === 0) {
     return prepared;
   }
 
-  const log = createPipelineLogger(onLog ?? (() => undefined));
   const profile = await loadThemeStyleProfile(config, onLog);
   const catalog = buildThemeImageCatalog(config, profile, contentHtml);
   const themeSlug =
@@ -746,19 +810,9 @@ export async function enrichPreparedContentWithPageImages(
 
   const slotsToFill = slots;
 
-  const pageImageLib = await import("@/lib/page-image-library");
-  let libraryConfig = config;
-  if (!pageImageLib.hasPageImageLibrary(libraryConfig)) {
-    libraryConfig = await pageImageLib.ensurePageImageLibraryFromDrive(
-      libraryConfig,
-      onLog
-    );
-  }
-  const hasLibrary = pageImageLib.hasPageImageLibrary(libraryConfig);
-
   log.info(
     hasLibrary
-      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (Drive/upload first, then Grok for extras).`
+      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (${libraryCount} Drive/upload + up to ${AI_EXTRA_IMAGE_CAP} Grok extras).`
       : `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (theme catalog: ${catalog.length}, AI fallback: ${pageImagesUseAi() ? "on" : "off"})…`,
     { phase: logPhase, pageTitle, pageId }
   );
