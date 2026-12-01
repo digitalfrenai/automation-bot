@@ -993,19 +993,17 @@ export function SettingsDashboard() {
     return completed && !failed;
   };
 
+  const scaffoldPagesForPhase = (): string[] =>
+    form.pagesToBuild.length > 0 ? form.pagesToBuild : [...DEFAULT_PAGES];
+
   const runPhaseForEachPage = async (
     endpoint: string,
     phaseLabel: string,
     successMessage: string
   ) => {
-    const allPages =
-      form.pagesToBuild.length > 0 ? form.pagesToBuild : [...DEFAULT_PAGES];
+    const allPages = scaffoldPagesForPhase();
     const pages =
-      phasePageScope !== "__all__" && allPages.includes(phasePageScope)
-        ? [phasePageScope]
-        : phasePageScope !== "__all__"
-          ? [phasePageScope]
-          : allPages;
+      phasePageScope === "__all__" ? allPages : [phasePageScope];
 
     setIsPipelineRunning(true);
     setPipelineStatus("RUNNING");
@@ -2622,11 +2620,7 @@ export function SettingsDashboard() {
             <select
               value={
                 phasePageScope !== "__all__" &&
-                !(
-                  form.pagesToBuild.length > 0
-                    ? form.pagesToBuild
-                    : DEFAULT_PAGES
-                ).includes(phasePageScope)
+                !scaffoldPagesForPhase().includes(phasePageScope)
                   ? "__all__"
                   : phasePageScope
               }
@@ -2636,10 +2630,7 @@ export function SettingsDashboard() {
               title="Limits Phase 2 Content and Phase 3 Publish only (not Phase 1 or Phases 1–3)"
             >
               <option value="__all__">All pages</option>
-              {(form.pagesToBuild.length > 0
-                ? form.pagesToBuild
-                : [...DEFAULT_PAGES]
-              ).map((page) => (
+              {scaffoldPagesForPhase().map((page) => (
                 <option key={page} value={page}>
                   {page} only
                 </option>
