@@ -309,6 +309,8 @@ export function SettingsDashboard() {
     message: string;
   } | null>(null);
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
+  /** "__all__" = every Pages-to-build entry; otherwise one scaffold title (e.g. Home). */
+  const [phasePageScope, setPhasePageScope] = useState<string>("__all__");
   const [logs, setLogs] = useState<LogMessage[]>([]);
   const [pipelineStatus, setPipelineStatus] =
     useState<TerminalPipelineStatus>("IDLE");
@@ -996,15 +998,24 @@ export function SettingsDashboard() {
     phaseLabel: string,
     successMessage: string
   ) => {
-    const pages =
+    const allPages =
       form.pagesToBuild.length > 0 ? form.pagesToBuild : [...DEFAULT_PAGES];
+    const pages =
+      phasePageScope !== "__all__" && allPages.includes(phasePageScope)
+        ? [phasePageScope]
+        : phasePageScope !== "__all__"
+          ? [phasePageScope]
+          : allPages;
 
     setIsPipelineRunning(true);
     setPipelineStatus("RUNNING");
     setLogs([]);
     setBanner({
       type: "info",
-      message: `${phaseLabel} — ${pages.length} page(s), one Railway request each (15 min max per page).`,
+      message:
+        pages.length === 1
+          ? `${phaseLabel} — "${pages[0]}" only (one Railway request).`
+          : `${phaseLabel} — ${pages.length} page(s), one Railway request each (15 min max per page).`,
     });
 
     try {
@@ -1242,18 +1253,26 @@ export function SettingsDashboard() {
   };
 
   const launchPhase2 = async () => {
+    const scopeNote =
+      phasePageScope === "__all__"
+        ? "all pages"
+        : `"${phasePageScope}" only`;
     await runPhaseForEachPage(
       "/api/run-phase2",
       "Phase 2",
-      "Phase 2 content generation completed."
+      `Phase 2 content generation completed (${scopeNote}).`
     );
   };
 
   const launchPhase3 = async () => {
+    const scopeNote =
+      phasePageScope === "__all__"
+        ? "all pages"
+        : `"${phasePageScope}" only`;
     await runPhaseForEachPage(
       "/api/run-phase3",
       "Phase 3",
-      "Phase 3 SEO publish completed."
+      `Phase 3 SEO publish completed (${scopeNote}).`
     );
   };
 
@@ -2594,10 +2613,39 @@ export function SettingsDashboard() {
       <footer className="mt-8 flex flex-col gap-3 rounded-2xl border border-border bg-card p-6 shadow-sm">
         <p className="text-sm text-muted">
           {connectionsVerified
-            ? "Run phases individually (e.g. re-run Phase 2 only) or use Phases 1–3 for a full site build."
+            ? "Run phases individually (e.g. re-run Phase 2 only) or use Phases 1–3 for a full site build. Use “Page scope” to limit Phase 2/3 to one page (e.g. Home)."
             : "Run connection tests on the Credentials tab before launching automation."}
         </p>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <span className="whitespace-nowrap font-medium">Page scope</span>
+            <select
+              value={
+                phasePageScope !== "__all__" &&
+                !(
+                  form.pagesToBuild.length > 0
+                    ? form.pagesToBuild
+                    : DEFAULT_PAGES
+                ).includes(phasePageScope)
+                  ? "__all__"
+                  : phasePageScope
+              }
+              onChange={(e) => setPhasePageScope(e.target.value)}
+              disabled={isPipelineRunning}
+              className="rounded-lg border border-border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+              title="Limits Phase 2 Content and Phase 3 Publish only (not Phase 1 or Phases 1–3)"
+            >
+              <option value="__all__">All pages</option>
+              {(form.pagesToBuild.length > 0
+                ? form.pagesToBuild
+                : [...DEFAULT_PAGES]
+              ).map((page) => (
+                <option key={page} value={page}>
+                  {page} only
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             onClick={saveConfiguration}
@@ -2623,19 +2671,29 @@ export function SettingsDashboard() {
             type="button"
             onClick={launchPhase2}
             disabled={!connectionsVerified || isPipelineRunning}
-            title="Regenerate page content only (requires Phase 1 pages)"
+            title={
+              phasePageScope === "__all__"
+                ? "Regenerate content for all pages (requires Phase 1)"
+                : `Regenerate content for "${phasePageScope}" only`
+            }
             className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-semibold text-sky-900 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Phase 2 Content
+            {phasePageScope !== "__all__" ? ` (${phasePageScope})` : ""}
           </button>
           <button
             type="button"
             onClick={launchPhase3}
             disabled={!connectionsVerified || isPipelineRunning}
-            title="SEO audit and publish existing page content"
+            title={
+              phasePageScope === "__all__"
+                ? "SEO audit and publish all pages"
+                : `SEO audit and publish "${phasePageScope}" only`
+            }
             className="inline-flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-semibold text-violet-900 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Phase 3 Publish
+            {phasePageScope !== "__all__" ? ` (${phasePageScope})` : ""}
           </button>
           <button
             type="button"
