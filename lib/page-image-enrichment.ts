@@ -754,16 +754,16 @@ export async function enrichPreparedContentWithPageImages(
       onLog
     );
   }
-  const libraryOnly = pageImageLib.hasPageImageLibrary(libraryConfig);
+  const hasLibrary = pageImageLib.hasPageImageLibrary(libraryConfig);
 
   log.info(
-    libraryOnly
-      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (uploaded/Drive library — Grok images off).`
+    hasLibrary
+      ? `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (Drive/upload first, then Grok for extras).`
       : `Page images: ${slotsToFill.length} slot(s) for "${pageTitle}" (theme catalog: ${catalog.length}, AI fallback: ${pageImagesUseAi() ? "on" : "off"})…`,
     { phase: logPhase, pageTitle, pageId }
   );
 
-  let uploaded = libraryOnly
+  let uploaded = hasLibrary
     ? await pageImageLib.fillSlotsFromUploadedLibrary(
         libraryConfig,
         pageTitle,
@@ -772,19 +772,16 @@ export async function enrichPreparedContentWithPageImages(
         logPhase
       )
     : await fillSlotsFromThemeCatalog(
-    config,
-    pageTitle,
-    slotsToFill,
-    catalog,
-    themeSlug,
-    onLog
+        config,
+        pageTitle,
+        slotsToFill,
+        catalog,
+        themeSlug,
+        onLog
       );
 
-  if (
-    !libraryOnly &&
-    uploaded.length < slotsToFill.length &&
-    pageImagesUseAi()
-  ) {
+  // Client option 2: keep library/Drive images, generate remaining slots with Grok.
+  if (uploaded.length < slotsToFill.length && pageImagesUseAi()) {
     const client = createGrokClient(config);
     uploaded = await fillRemainingSlotsWithAi(
       config,
@@ -795,9 +792,9 @@ export async function enrichPreparedContentWithPageImages(
       onLog,
       logPhase
     );
-  } else if (!libraryOnly && uploaded.length < slotsToFill.length) {
+  } else if (uploaded.length < slotsToFill.length) {
     log.warn(
-      "Some image slots unfilled (theme upload failed and PAGE_IMAGES_AI=false).",
+      "Some image slots unfilled (library/theme short and PAGE_IMAGES_AI=false).",
       { phase: logPhase, pageTitle, pageId }
     );
   }

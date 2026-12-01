@@ -1800,7 +1800,8 @@ export function SettingsDashboard() {
                 Use a public Google Drive folder URL, local uploads, or both. Nested
                 folders like <code className="text-[11px]">1. Homepage</code> /
                 <code className="text-[11px]">2. About Us</code> map to matching
-                pages. Folder must be “Anyone with the link can view”.
+                pages. Folder must be “Anyone with the link can view”. Each library
+                image is used once; if a page needs more slots, Grok generates the rest.
               </p>
               <Field label="Google Drive folder URL">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

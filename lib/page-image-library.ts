@@ -108,9 +108,11 @@ export async function fillSlotsFromUploadedLibrary(
       ? "shared pool"
       : `folder matched to "${pageTitle}"`;
 
-  for (let i = 0; i < slots.length; i++) {
+  // Use each library file once (no recycle). Remaining slots are filled by Grok.
+  const limit = Math.min(slots.length, paths.length);
+  for (let i = 0; i < limit; i++) {
     const slot = slots[i]!;
-    const publicPath = paths[i % paths.length]!;
+    const publicPath = paths[i]!;
     try {
       const absolute = resolveStoredPageImagePath(publicPath);
       const buffer = await readFile(absolute);
@@ -131,8 +133,11 @@ export async function fillSlotsFromUploadedLibrary(
   }
 
   if (uploaded.length > 0) {
+    const remaining = Math.max(0, slots.length - uploaded.length);
     log.info(
-      `Page images: used ${uploaded.length} library file(s) for "${pageTitle}" (${source}; no Grok images).`,
+      remaining > 0
+        ? `Page images: used ${uploaded.length} library file(s) for "${pageTitle}" (${source}); ${remaining} slot(s) left for Grok.`
+        : `Page images: used ${uploaded.length} library file(s) for "${pageTitle}" (${source}; all slots covered).`,
       { phase: logPhase, pageTitle }
     );
   }
