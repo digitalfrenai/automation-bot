@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: WordPress Bot REST Bridge
- * Description: Exposes theme_mod updates (custom logo and Braine Redux logos) for the automation dashboard. Must-use plugin.
- * Version: 1.5.0
+ * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
+ * Version: 1.6.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -389,5 +389,399 @@ add_action(
 				),
 			)
 		);
+
+		register_rest_route(
+			'wordpress-bot/v1',
+			'/clear-page-builder',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function ( WP_REST_Request $request ) {
+					$post_id = (int) $request->get_param( 'post_id' );
+					return $post_id > 0 && current_user_can( 'edit_post', $post_id );
+				},
+				'callback'            => static function ( WP_REST_Request $request ) {
+					$post_id = (int) $request->get_param( 'post_id' );
+					$cleared = wordpress_bot_clear_page_builder( $post_id );
+					if ( empty( $cleared['ok'] ) ) {
+						return new WP_Error(
+							'wordpress_bot_clear_failed',
+							'Could not clear page builder meta for this post.',
+							array( 'status' => 400, 'post_id' => $post_id )
+						);
+					}
+					return rest_ensure_response(
+						array(
+							'post_id'        => $post_id,
+							'cleared'        => $cleared,
+							'bridge_version' => 7,
+						)
+					);
+				},
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			'wordpress-bot/v1',
+			'/cleanup-theme-demo',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function () {
+					return current_user_can( 'edit_pages' ) && current_user_can( 'delete_pages' );
+				},
+				'callback'            => static function ( WP_REST_Request $request ) {
+					$keep_ids = $request->get_param( 'keep_page_ids' );
+					if ( ! is_array( $keep_ids ) ) {
+						$keep_ids = array();
+					}
+					$keep_ids = array_values(
+						array_unique(
+							array_filter(
+								array_map( 'absint', $keep_ids )
+							)
+						)
+					);
+					$result = wordpress_bot_cleanup_theme_demo( $keep_ids );
+					$result['bridge_version'] = 7;
+					return rest_ensure_response( $result );
+				},
+				'args'                => array(
+					'keep_page_ids' => array(
+						'required' => false,
+						'type'     => 'array',
+					),
+				),
+			)
+		);
 	}
 );
+
+/**
+ * Remove Elementor/Divi builder takeover so classic/block editor HTML is what visitors see.
+ *
+ * @param int $post_id Post or page ID.
+ * @return array{ok:bool,meta_removed:int,template_reset:bool}
+ */
+function wordpress_bot_clear_page_builder( $post_id ) {
+	$post_id = (int) $post_id;
+	$post    = get_post( $post_id );
+	if ( ! $post || ! in_array( $post->post_type, array( 'post', 'page' ), true ) ) {
+		return array(
+			'ok'             => false,
+			'meta_removed'   => 0,
+			'template_reset' => false,
+		);
+	}
+
+	$keys = array(
+		'_elementor_edit_mode',
+		'_elementor_template_type',
+		'_elementor_data',
+		'_elementor_version',
+		'_elementor_pro_version',
+		'_elementor_page_settings',
+		'_elementor_controls_usage',
+		'_elementor_css',
+		'_elementor_page_assets',
+		'_elementor_conditions',
+		'_wp_page_template',
+		'_et_pb_use_builder',
+		'_et_pb_ab_subjects',
+		'_et_builder_version',
+		'et_enqueued_post_fonts',
+		'_et_pb_built_for_post_type',
+	);
+
+	$removed = 0;
+	foreach ( $keys as $key ) {
+		if ( metadata_exists( 'post', $post_id, $key ) ) {
+			delete_post_meta( $post_id, $key );
+			++$removed;
+		}
+	}
+
+	$template_reset = false;
+	$template       = get_page_template_slug( $post_id );
+	if ( is_string( $template ) && '' !== $template ) {
+		update_post_meta( $post_id, '_wp_page_template', 'default' );
+		$template_reset = true;
+	} else {
+		delete_post_meta( $post_id, '_wp_page_template' );
+	}
+
+	if ( class_exists( '\Elementor\Plugin' ) ) {
+		try {
+			$plugin = \Elementor\Plugin::$instance;
+			if ( $plugin && isset( $plugin->files_manager ) && is_object( $plugin->files_manager ) ) {
+				if ( method_exists( $plugin->files_manager, 'clear_cache' ) ) {
+					$plugin->files_manager->clear_cache();
+				}
+			}
+		} catch ( Exception $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+			// Ignore Elementor cache errors.
+		}
+	}
+
+	return array(
+		'ok'             => true,
+		'meta_removed'   => $removed,
+		'template_reset' => $template_reset,
+	);
+}
+
+/**
+ * True when a page title/slug looks like imported theme demo chrome (not client pages).
+ *
+ * @param string $title Page title.
+ * @param string $slug  Page slug.
+ * @return bool
+ */
+function wordpress_bot_is_theme_demo_page_name( $title, $slug ) {
+	$hay = strtolower( trim( $title . ' ' . $slug ) );
+	if ( '' === $hay ) {
+		return false;
+	}
+	$patterns = array(
+		'404',
+		'error page',
+		'not found',
+		'coming soon',
+		'login',
+		'register',
+		'wishlist',
+		'checkout',
+		'cart',
+		'shop',
+		'product',
+		'pricing',
+		'our team',
+		'team member',
+		'portfolio',
+		'case study',
+		'case studies',
+		'project details',
+		'service details',
+		'services details',
+		'blog details',
+		'news details',
+		'faq details',
+		'appoinment',
+		'appointment',
+		'typography',
+		'elements',
+	);
+	foreach ( $patterns as $needle ) {
+		if ( false !== strpos( $hay, $needle ) ) {
+			return true;
+		}
+	}
+	return (bool) preg_match( '/\b(feature|features|team)\b/', $hay );
+}
+
+/**
+ * Replace a 404/demo error page body with a short theme-safe message.
+ *
+ * @param int $post_id Page ID.
+ * @return bool
+ */
+function wordpress_bot_reset_simple_404_content( $post_id ) {
+	$post_id = (int) $post_id;
+	$html    = '<section class="wp-bot-404"><h1>Page not found</h1><p>Sorry, we could not find that page.</p><p><a href="' . esc_url( home_url( '/' ) ) . '">Back to home</a></p></section>';
+	$updated = wp_update_post(
+		array(
+			'ID'           => $post_id,
+			'post_content' => $html,
+			'post_status'  => 'publish',
+		),
+		true
+	);
+	if ( is_wp_error( $updated ) ) {
+		return false;
+	}
+	wordpress_bot_clear_page_builder( $post_id );
+	return true;
+}
+
+/**
+ * Clear Braine theme option keys that point at a custom 404 demo page.
+ *
+ * @return int Number of keys cleared.
+ */
+function wordpress_bot_clear_braine_404_settings() {
+	$keys = array(
+		'404_page',
+		'page_404',
+		'not_found_page',
+		'error_404_page',
+		'select_404_page',
+		'error_page',
+		'page_not_found',
+	);
+	$cleared = 0;
+
+	$mods = get_theme_mod( 'braine_options-mods' );
+	if ( is_array( $mods ) ) {
+		$changed = false;
+		foreach ( $keys as $key ) {
+			if ( isset( $mods[ $key ] ) && ! empty( $mods[ $key ] ) ) {
+				$mods[ $key ] = '';
+				$changed      = true;
+				++$cleared;
+			}
+		}
+		if ( $changed ) {
+			set_theme_mod( 'braine_options-mods', $mods );
+		}
+	}
+
+	$stored = get_option( 'braine_options', array() );
+	if ( is_array( $stored ) ) {
+		$changed = false;
+		foreach ( $keys as $key ) {
+			if ( isset( $stored[ $key ] ) && ! empty( $stored[ $key ] ) ) {
+				$stored[ $key ] = '';
+				$changed        = true;
+				++$cleared;
+			}
+		}
+		if ( $changed ) {
+			update_option( 'braine_options', $stored );
+		}
+	}
+
+	return $cleared;
+}
+
+/**
+ * Trash Elementor Theme Builder templates for error-404 (and demo footers with kit CTA copy).
+ *
+ * @return int Number of templates trashed.
+ */
+function wordpress_bot_trash_elementor_error_templates() {
+	if ( ! post_type_exists( 'elementor_library' ) ) {
+		return 0;
+	}
+
+	$trashed = 0;
+	$query   = new WP_Query(
+		array(
+			'post_type'      => 'elementor_library',
+			'post_status'    => array( 'publish', 'draft', 'private' ),
+			'posts_per_page' => 100,
+			'fields'         => 'ids',
+			'meta_query'     => array(
+				array(
+					'key'   => '_elementor_template_type',
+					'value' => 'error-404',
+				),
+			),
+		)
+	);
+	foreach ( $query->posts as $id ) {
+		if ( wp_trash_post( (int) $id ) ) {
+			++$trashed;
+		}
+	}
+
+	$footers = new WP_Query(
+		array(
+			'post_type'      => 'elementor_library',
+			'post_status'    => array( 'publish', 'draft', 'private' ),
+			'posts_per_page' => 50,
+			'fields'         => 'ids',
+			'meta_query'     => array(
+				array(
+					'key'   => '_elementor_template_type',
+					'value' => 'footer',
+				),
+			),
+		)
+	);
+	foreach ( $footers->posts as $id ) {
+		$data = (string) get_post_meta( (int) $id, '_elementor_data', true );
+		if ( false !== stripos( $data, 'Craft your next great content now' ) ) {
+			if ( wp_trash_post( (int) $id ) ) {
+				++$trashed;
+			}
+		}
+	}
+
+	return $trashed;
+}
+
+/**
+ * After theme demo import: keep scaffold pages, wipe builder takeover, fix 404.
+ *
+ * @param int[] $keep_page_ids Scaffold page IDs that must stay.
+ * @return array<string,mixed>
+ */
+function wordpress_bot_cleanup_theme_demo( $keep_page_ids ) {
+	$keep = array();
+	foreach ( (array) $keep_page_ids as $id ) {
+		$id = (int) $id;
+		if ( $id > 0 ) {
+			$keep[ $id ] = true;
+		}
+	}
+
+	$builder_cleared = 0;
+	foreach ( array_keys( $keep ) as $id ) {
+		$result = wordpress_bot_clear_page_builder( $id );
+		if ( ! empty( $result['ok'] ) && (int) $result['meta_removed'] > 0 ) {
+			++$builder_cleared;
+		}
+	}
+
+	$trashed_pages   = 0;
+	$reset_404_ids   = array();
+	$pages           = get_posts(
+		array(
+			'post_type'      => 'page',
+			'post_status'    => array( 'publish', 'draft', 'private', 'pending' ),
+			'posts_per_page' => 200,
+			'orderby'        => 'ID',
+			'order'          => 'ASC',
+		)
+	);
+
+	foreach ( $pages as $page ) {
+		$id    = (int) $page->ID;
+		$title = (string) $page->post_title;
+		$slug  = (string) $page->post_name;
+		$is404 = (bool) preg_match( '/404|error\s*page|not\s*found/i', $title . ' ' . $slug );
+
+		if ( isset( $keep[ $id ] ) ) {
+			if ( $is404 ) {
+				if ( wordpress_bot_reset_simple_404_content( $id ) ) {
+					$reset_404_ids[] = $id;
+				}
+			}
+			continue;
+		}
+
+		if ( $is404 || wordpress_bot_is_theme_demo_page_name( $title, $slug ) ) {
+			if ( wp_trash_post( $id ) ) {
+				++$trashed_pages;
+			}
+		}
+	}
+
+	$braine_404_cleared = wordpress_bot_clear_braine_404_settings();
+	$templates_trashed  = wordpress_bot_trash_elementor_error_templates();
+
+	return array(
+		'ok'                 => true,
+		'builder_cleared'    => $builder_cleared,
+		'trashed_pages'      => $trashed_pages,
+		'reset_404_ids'      => $reset_404_ids,
+		'braine_404_cleared' => $braine_404_cleared,
+		'templates_trashed'  => $templates_trashed,
+		'keep_page_ids'      => array_map( 'intval', array_keys( $keep ) ),
+	);
+}

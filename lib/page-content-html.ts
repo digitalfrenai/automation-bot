@@ -29,6 +29,12 @@ export function normalizePageHtml(html: string): string {
   out = out.replace(/<footer\b[\s\S]*?<\/footer>/gi, "");
   out = out.replace(/<nav\b[\s\S]*?<\/nav>/gi, "");
 
+  // Strip well-known Elementor/Braine kit CTA copy that often leaks into page HTML.
+  out = out.replace(
+    /<(?:section|div|aside)[^>]*>[\s\S]*?Craft your next great content now[\s\S]*?<\/(?:section|div|aside)>/gi,
+    ""
+  );
+
   // Remove empty sections left behind
   out = out.replace(/<section[^>]*>\s*<\/section>/gi, "");
 

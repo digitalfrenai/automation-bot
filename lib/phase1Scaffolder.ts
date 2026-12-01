@@ -9,6 +9,7 @@ import {
 } from "@/lib/scaffold-page-map";
 import { assignWordPressReadingSettings } from "@/lib/wordpress-page-roles";
 import { trashDuplicateScaffoldPages } from "@/lib/wordpress-page-cleanup";
+import { cleanupThemeDemoLeftovers } from "@/lib/wordpress-demo-cleanup";
 import { syncPrimaryNavigationMenu } from "@/lib/wordpress-menu-sync";
 import { detectContentFormat } from "@/lib/content-format";
 import { loadThemeStyleProfile } from "@/lib/theme-style-profile";
@@ -143,6 +144,11 @@ export async function executePhase1(
 
   await saveScaffoldPageMap(configId, updatedMap);
   await trashDuplicateScaffoldPages(config, existing, onLog);
+  await cleanupThemeDemoLeftovers(
+    config,
+    results.map((p) => p.id),
+    onLog
+  );
   await assignWordPressReadingSettings(config, results, onLog);
   await syncPrimaryNavigationMenu(config, results, onLog);
 

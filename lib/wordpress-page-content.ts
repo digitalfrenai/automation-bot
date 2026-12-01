@@ -6,6 +6,7 @@ import {
 } from "@/lib/gutenberg-content";
 import { normalizeContentBounds } from "@/lib/content-layout-normalize";
 import { normalizePageHtml } from "@/lib/page-content-html";
+import { clearWordPressPageBuilder } from "@/lib/wordpress-demo-cleanup";
 import { wpRequest, type WpPage } from "@/lib/wordpress-client";
 
 type ContentPayload = {
@@ -82,6 +83,10 @@ export async function replaceWordPressPageContent(
         method: "POST",
         body: JSON.stringify(payload),
       });
+      // Elementor demo pages keep rendering builder JSON until meta is cleared.
+      if (write.format !== "elementor" && write.format !== "divi") {
+        await clearWordPressPageBuilder(config, pageId);
+      }
       return normalized;
     } catch (err) {
       lastError = err;
@@ -94,6 +99,9 @@ export async function replaceWordPressPageContent(
         method: "POST",
         body: JSON.stringify({ content: { raw: normalized } }),
       });
+      if (write.format !== "elementor" && write.format !== "divi") {
+        await clearWordPressPageBuilder(config, pageId);
+      }
       return normalized;
     } catch (err) {
       lastError = err;

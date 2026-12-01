@@ -12,6 +12,10 @@ import { assignPageTitleBanner } from "@/lib/braine-title-banner";
 import { enrichPreparedContentWithPageImages } from "@/lib/page-image-enrichment";
 import { activeThemeIsBraine } from "@/lib/wordpress-bot-bridge";
 import {
+  isErrorOrUtilityPage,
+  simple404PageHtml,
+} from "@/lib/wordpress-demo-cleanup";
+import {
   stripLogosFromPreparedContent,
   ensureSiteLogoOnWordPress,
   logoPromptLine,
@@ -43,7 +47,7 @@ import {
 } from "@/lib/template-fill";
 import { isHomePage } from "@/lib/wordpress-page-roles";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { wpRequest } from "@/lib/wordpress-client";
+import { normalizeWpUrl, wpRequest } from "@/lib/wordpress-client";
 
 function buildUserPrompt(
   pageTitle: string,
@@ -169,6 +173,28 @@ export async function executePhase2(
 ): Promise<Phase2Result> {
   const log = createPipelineLogger(onLog ?? (() => undefined));
   const config = await loadSiteConfig(configId);
+
+  // 404 / utility pages must stay short — never recreate theme demo galleries.
+  if (isErrorOrUtilityPage(pageTitle)) {
+    log.info(
+      `Phase 2: "${pageTitle}" is a utility/404 page — writing a short not-found body (skipping Grok landing generation).`,
+      { phase: "phase2", pageTitle, pageId }
+    );
+    const html = simple404PageHtml(`${normalizeWpUrl(config.wpUrl)}/`);
+    const saved = await savePreparedPageContent(config, pageId, {
+      format: "html",
+      storage: { format: "html", html },
+      auditHtml: html,
+    });
+    return {
+      pageId,
+      pageTitle,
+      html: saved,
+      contentFormat: "html",
+      auditHtml: html,
+    };
+  }
+
   const client = createGrokClient(config);
   const genCtx = await loadGenerationContext(config, onLog);
 

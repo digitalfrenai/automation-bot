@@ -4,6 +4,9 @@ import { createPipelineLogger } from "@/lib/pipeline-logger";
 import { navMenuLabel } from "@/lib/page-display-title";
 import type { ScaffoledPage } from "@/lib/pipeline-types";
 import {
+  isErrorOrUtilityPage,
+} from "@/lib/wordpress-demo-cleanup";
+import {
   assignMenuThemeLocations,
   fetchMenuLocations,
   formatWordPressApiError,
@@ -261,7 +264,15 @@ export async function syncPrimaryNavigationMenu(
   let added = 0;
   let order = 1;
   for (const page of pages) {
-    const label = navMenuLabel(page.scaffoldTitle ?? page.title);
+    const title = page.scaffoldTitle ?? page.title;
+    if (isErrorOrUtilityPage(title, page.slug)) {
+      log.info(
+        `Skipped "${title}" in Primary menu (utility/404 pages stay out of nav).`,
+        { phase: "phase1", pageTitle: page.title, pageId: page.id }
+      );
+      continue;
+    }
+    const label = navMenuLabel(title);
     try {
       await createMenuPageItem(config, menuId, page, label, order);
       added += 1;
