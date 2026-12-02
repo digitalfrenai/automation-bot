@@ -33,7 +33,6 @@ import { loadThemeStyleProfile } from "@/lib/theme-style-profile";
 import {
   setPageFeaturedMedia,
   uploadWordPressMedia,
-  uploadWordPressMediaFromUrl,
   type WpMediaItem,
 } from "@/lib/wordpress-media";
 import { isHomePage } from "@/lib/wordpress-page-roles";
@@ -41,6 +40,11 @@ import {
   parsePageImageLibrary,
   pathsForPage,
 } from "@/lib/page-image-library-store";
+import {
+  defaultSlotDimensions,
+  fitImageToSlot,
+  parseSlotDimensions,
+} from "@/lib/page-image-resize";
 
 export type PageImageSlot = {
   id: string;
@@ -48,6 +52,9 @@ export type PageImageSlot = {
   alt: string;
   prompt: string;
   role: "hero" | "section";
+  /** Exact template box from placehold.co WxH when available. */
+  targetWidth?: number;
+  targetHeight?: number;
 };
 
 export type UploadedPageImage = PageImageSlot & {
@@ -124,8 +131,8 @@ export function htmlHasUnfilledImagePlaceholders(html: string): boolean {
   return countSwappableImagesInHtml(html) > 0;
 }
 
-/** Max Grok-generated extras beyond library/theme fills (keeps pages from exploding). */
-const AI_EXTRA_IMAGE_CAP = 4;
+/** Soft log hint only — AI may fill every remaining planned slot up to pageImagesMaxPerPage(). */
+const AI_EXTRA_IMAGE_CAP = 12;
 
 function planPageImageSlotsFromHtml(
   html: string,
@@ -146,6 +153,9 @@ function planPageImageSlotsFromHtml(
     const src = srcMatch?.[2] ?? "";
     if (!shouldSwapImgSrc(attrs, src)) continue;
     const index = slots.length;
+    const role = index === 0 ? "hero" : "section";
+    const dims =
+      parseSlotDimensions(src) ?? defaultSlotDimensions(role);
     const alt = altFromImgAttrs(
       attrs,
       index === 0
@@ -154,10 +164,12 @@ function planPageImageSlotsFromHtml(
     );
     slots.push({
       id: `content-img-${index + 1}`,
-      role: index === 0 ? "hero" : "section",
+      role,
       aspectRatio: aspectRatioFromPlaceholdSrc(src, index),
+      targetWidth: dims.width,
+      targetHeight: dims.height,
       alt,
-      prompt: `${basePhotoRules(brief, matchDesignReference, brandColors)} Alternate angle for layout slot ${index + 1}. Match reference composition if provided. Do not repeat the same scene as other slots.`,
+      prompt: `${basePhotoRules(brief, matchDesignReference, brandColors)} Alternate angle for layout slot ${index + 1} (~${dims.width}x${dims.height}). Match reference composition if provided. Do not repeat the same scene as other slots.`,
     });
   }
   return slots;
@@ -300,12 +312,30 @@ const LOGO_IMG_ATTR =
 function shouldSwapImgSrc(attrs: string, src: string): boolean {
   if (LOGO_IMG_ATTR.test(attrs)) return false;
   if (/\blogo\b/i.test(src) && /\/wp-content\//i.test(src)) return false;
+  // Theme demo leftovers (empty src, broken paths, "Awesome Image" alt).
+  const alt = attrs.match(/\balt=(["'])(.*?)\1/i)?.[2] ?? "";
+  if (/awesome\s*image/i.test(alt) || /awesome\s*image/i.test(src)) return true;
+  if (!src.trim()) return true;
   if (isPlaceholderImgSrc(src)) return true;
   if (isThemeBundledImgSrc(src) && !/\blogo\b/i.test(src)) return true;
   // Re-enrichment: replace prior uploads/media so a single Drive image is not left
   // stamped across every slot from an older recycle run.
   if (/\/wp-content\/uploads\//i.test(src)) return true;
   return false;
+}
+
+async function prepareBufferForSlotUpload(
+  buffer: Buffer,
+  mimeType: string,
+  slot: PageImageSlot
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  return fitImageToSlot(
+    buffer,
+    mimeType,
+    slot.targetWidth,
+    slot.targetHeight,
+    slot.role
+  );
 }
 
 /** Keep first occurrence of each content image URL; drop later duplicates. */
@@ -626,8 +656,16 @@ async function uploadThemeAsset(
   const filenameBase = `${slugBase}-${slot.id}-${asset.filename.replace(/\.[^.]+$/, "")}`;
 
   try {
-    const media = await uploadWordPressMediaFromUrl(config, asset.publicUrl, {
+    const response = await fetch(asset.publicUrl, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const mime =
+      response.headers.get("content-type")?.split(";")[0]?.trim() ||
+      "image/jpeg";
+    const fitted = await prepareBufferForSlotUpload(bytes, mime, slot);
+    const media = await uploadWordPressMedia(config, fitted.buffer, {
       filenameBase,
+      mimeType: fitted.mimeType,
       altText: slot.alt,
       title: slot.alt,
     });
@@ -636,9 +674,14 @@ async function uploadThemeAsset(
   } catch {
     const fromZip = readThemeImageBytesFromZip(config, asset, themeSlug);
     if (!fromZip) throw new Error(`Could not fetch ${asset.relativePath}`);
-    const media = await uploadWordPressMedia(config, fromZip.buffer, {
+    const fitted = await prepareBufferForSlotUpload(
+      fromZip.buffer,
+      fromZip.mimeType,
+      slot
+    );
+    const media = await uploadWordPressMedia(config, fitted.buffer, {
       filenameBase,
-      mimeType: fromZip.mimeType,
+      mimeType: fitted.mimeType,
       altText: slot.alt,
       title: slot.alt,
     });
@@ -718,9 +761,14 @@ async function fillRemainingSlotsWithAi(
         onLog,
         logMeta: { phase: logPhase, pageTitle, slotId: slot.id },
       });
-      const media = await uploadWordPressMedia(config, generated.buffer, {
+      const fitted = await prepareBufferForSlotUpload(
+        generated.buffer,
+        generated.mimeType,
+        slot
+      );
+      const media = await uploadWordPressMedia(config, fitted.buffer, {
         filenameBase: `${slugBase}-${slot.id}`,
-        mimeType: generated.mimeType,
+        mimeType: fitted.mimeType,
         title: slot.alt,
         altText: slot.alt,
       });
@@ -781,10 +829,15 @@ export async function enrichPreparedContentWithPageImages(
     ),
     pageTitle
   ).length;
-  // Option 2: library images + a few unique Grok extras (not one image stamped 16 times).
+  // Plan slots from every swappable <img> (placeholders / demo / uploads), capped by max.
+  const swappableCount = countSwappableImagesInHtml(contentHtml);
   const slotBudget = Math.min(
     pageImagesMaxPerPage(),
-    Math.max(3, libraryCount + (pageImagesUseAi() ? AI_EXTRA_IMAGE_CAP : 0))
+    Math.max(
+      swappableCount > 0 ? swappableCount : 3,
+      libraryCount > 0 ? libraryCount : 0,
+      pageImagesUseAi() ? Math.min(AI_EXTRA_IMAGE_CAP, pageImagesMaxPerPage()) : 3
+    )
   );
 
   const slots = resolvePageImageSlots(

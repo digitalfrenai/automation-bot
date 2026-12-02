@@ -18,6 +18,7 @@ type SharpOutput = {
   ): SharpOutput;
   jpeg(options?: object): SharpOutput;
   png(options?: object): SharpOutput;
+  webp(options?: object): SharpOutput;
   ensureAlpha(): SharpOutput;
   raw(): SharpOutput;
   metadata(): Promise<{ width?: number; height?: number }>;

@@ -22,6 +22,7 @@ import {
 import { applyContentButtonCss } from "@/lib/content-button-normalize";
 import { applyLogoPaletteCss } from "@/lib/logo-palette";
 import { applyResponsiveContentCss } from "@/lib/content-responsive-normalize";
+import { applyDesignTypographyCss } from "@/lib/design-typography";
 import { ensureSiteLogoOnWordPress } from "@/lib/site-logo";
 import { titleToSlug, wpRequest, type WpPage } from "@/lib/wordpress-client";
 
@@ -66,6 +67,7 @@ export async function executePhase1(
   await applyContentButtonCss(config, onLog);
   await applyLogoPaletteCss(config, onLog);
   await applyResponsiveContentCss(config, onLog);
+  await applyDesignTypographyCss(config, themeProfile, onLog);
 
   // Yield so SSE heartbeats can flush after long logo/CSS work.
   await new Promise<void>((resolve) => setImmediate(resolve));

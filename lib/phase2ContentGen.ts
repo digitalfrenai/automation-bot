@@ -27,6 +27,8 @@ import { createGrokChatCompletion } from "@/lib/grok-request";
 import { applyContentButtonCss } from "@/lib/content-button-normalize";
 import { applyLogoPaletteCss } from "@/lib/logo-palette";
 import { applyResponsiveContentCss } from "@/lib/content-responsive-normalize";
+import { applyDesignTypographyCss } from "@/lib/design-typography";
+import { loadThemeStyleProfile } from "@/lib/theme-style-profile";
 import {
   buildMultimodalUserContent,
   designReferenceSystemAddon,
@@ -233,6 +235,12 @@ export async function executePhase2(
   await applyContentButtonCss(config, onLog).catch(() => undefined);
   await applyLogoPaletteCss(config, onLog).catch(() => undefined);
   await applyResponsiveContentCss(config, onLog).catch(() => undefined);
+  try {
+    const typoProfile = await loadThemeStyleProfile(config, onLog);
+    await applyDesignTypographyCss(config, typoProfile, onLog);
+  } catch {
+    /* optional */
+  }
 
   const designImages = await loadDesignReferenceImages(config);
   const hasDesignRef = designImages.length > 0;
@@ -429,6 +437,7 @@ IMPORTANT: Return valid JSON only. Every slot id must appear in replacements.`,
 
   const braineTheme = await activeThemeIsBraine(config);
 
+  // Always set featured from content images first; Braine title-band may upgrade it next.
   prepared = await enrichPreparedContentWithPageImages(
     config,
     prepared,
@@ -436,7 +445,7 @@ IMPORTANT: Return valid JSON only. Every slot id must appear in replacements.`,
     brief,
     pageId,
     onLog,
-    braineTheme ? { skipFeaturedMedia: true, phase: "phase2" } : { phase: "phase2" }
+    { phase: "phase2" }
   );
 
   if (siteLogo) {

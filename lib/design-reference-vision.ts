@@ -45,6 +45,8 @@ SCREENSHOT-LED MODE (no theme zip was uploaded):
 - The reference screenshots are the PRIMARY and authoritative design — not the active WordPress theme demo.
 - Do NOT mirror theme REFERENCE MARKUP or default block patterns; recreate the screenshot layout in HTML.
 - Match colors, typography scale, button shapes, card styles, spacing, and section backgrounds as closely as practical using semantic HTML plus inline style on sections, cards, and buttons (background, color, padding, border-radius, box-shadow, display:grid/flex, gap, font-size, text-align).
+- Typography: read heading vs body fonts from the screenshots and set explicit font-family on the outer wrapper, h1–h3, and buttons (prefer the same Google/system fonts visible in the PNGs — do not invent decorative novelty fonts). Use clamp() for sizes.
+- Images: never set fixed width/height attributes on <img>; use max-width:100%;height:auto so slots stay template-fit and mobile-safe. Keep placehold.co/WxH sized to the screenshot region.
 - CTA buttons must not be cramped: use inline-block or flex-wrap with gap; padding at least 12px 20px; avoid width:100% on paired hero buttons.
 - Team/card social icons: 40px circles with inline SVG (Facebook/X/Instagram/LinkedIn). Never output letter labels like "f", "x", or play triangles as social buttons.
 - Wrap the page in a single outer <div style="max-width:1200px;margin:0 auto;"> if needed so layout stays inside the editor content column (no 100vw, no negative margins).
@@ -68,10 +70,16 @@ export function formatScreenshotLedThemeGuide(profile: ThemeStyleProfile): strin
         .map((p) => `${p.name} ${p.color}`)
         .join("; ")}`
     : "";
+  const fontHint = profile.fonts.length
+    ? `Prefer these theme/live fonts when they match the screenshots: ${profile.fonts
+        .slice(0, 4)
+        .join("; ")}.`
+    : "Infer heading and body font-family from the screenshots and apply them in inline CSS.";
   return `SCREENSHOT-LED DESIGN (no uploaded theme zip):
 - Reference screenshots attached to the user message define layout and visual design.
 - WordPress renders header, navigation, and footer outside this HTML — output only the page body.
 - Build section-based landing page HTML that visually matches the screenshots; inline CSS is expected and encouraged for fidelity.
+- ${fontHint}
 ${paletteHint}`.trim();
 }
 

@@ -212,6 +212,46 @@ export function normalizeResponsiveLayout(html: string): string {
   });
 }
 
+const IMG_FLUID_CLASS = "wp-bot-img-fluid";
+
+/** Strip fixed width/height on content images so they scale inside the template. */
+export function normalizeResponsiveImages(html: string): string {
+  return html.replace(/<img\b([^>]*?)>/gi, (full, attrs: string) => {
+    if (/\b(custom-logo|site-logo|logo)\b/i.test(attrs)) return full;
+    let next = attrs
+      .replace(/\swidth=(["'])[^"']*\1/gi, "")
+      .replace(/\sheight=(["'])[^"']*\1/gi, "");
+
+    const styleMatch = next.match(/\sstyle=(["'])(.*?)\1/i);
+    if (styleMatch) {
+      const map = parseStyle(styleMatch[2]);
+      map.delete("width");
+      map.delete("max-width");
+      map.delete("height");
+      map.delete("min-width");
+      map.set("max-width", "100%");
+      map.set("height", "auto");
+      const serialized = serializeStyle(map);
+      next = next.replace(
+        styleMatch[0],
+        serialized ? ` style="${serialized}"` : ""
+      );
+    }
+
+    if (!new RegExp(`\\b${IMG_FLUID_CLASS}\\b`).test(next)) {
+      if (/\bclass=(["'])(.*?)\1/i.test(next)) {
+        next = next.replace(/\bclass=(["'])(.*?)\1/i, (_m, q, cls) => {
+          return `class=${q}${cls} ${IMG_FLUID_CLASS}${q}`;
+        });
+      } else {
+        next += ` class="${IMG_FLUID_CLASS}"`;
+      }
+    }
+
+    return `<img${next}>`;
+  });
+}
+
 export function responsiveContentCssBlock(): string {
   return `${RESPONSIVE_CSS_MARKER}
 .${GRID_CLASS},
@@ -232,9 +272,21 @@ export function responsiveContentCssBlock(): string {
 .entry-content img,
 .elementor-widget-container img,
 .${GRID_CLASS} img,
-.${FLEX_CLASS} img {
+.${FLEX_CLASS} img,
+.${IMG_FLUID_CLASS},
+.page-section-image img,
+.page-hero-banner img,
+.wp-block-image img {
+  max-width: 100% !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: cover;
+}
+.entry-content figure,
+.page-section-image,
+.page-hero-banner,
+.wp-block-image {
   max-width: 100%;
-  height: auto;
 }
 @media (max-width: 1024px) {
   .${GRID_CLASS}-3,
@@ -281,6 +333,12 @@ export function responsiveContentCssBlock(): string {
     display: block;
     width: 100%;
     overflow-x: auto;
+  }
+  .entry-content img,
+  .${IMG_FLUID_CLASS} {
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
   }
 }`;
 }

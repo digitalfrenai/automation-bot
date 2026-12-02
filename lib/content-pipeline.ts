@@ -15,7 +15,10 @@ import {
 } from "@/lib/gutenberg-content";
 import { normalizeContentBounds } from "@/lib/content-layout-normalize";
 import { normalizeContentButtons } from "@/lib/content-button-normalize";
-import { normalizeResponsiveLayout } from "@/lib/content-responsive-normalize";
+import {
+  normalizeResponsiveImages,
+  normalizeResponsiveLayout,
+} from "@/lib/content-responsive-normalize";
 import { countChromeIssues, normalizePageHtml } from "@/lib/page-content-html";
 import {
   parseStructuredPagePayload,
@@ -117,7 +120,9 @@ export function prepareContentFromGrok(
       );
     }
     const bounded = normalizeContentButtons(
-      normalizeContentBounds(normalizeResponsiveLayout(blocks))
+      normalizeContentBounds(
+        normalizeResponsiveImages(normalizeResponsiveLayout(blocks))
+      )
     );
     return {
       format,
@@ -127,7 +132,11 @@ export function prepareContentFromGrok(
   }
 
   const html = normalizeContentButtons(
-    normalizeContentBounds(normalizeResponsiveLayout(normalizePageHtml(cleaned)))
+    normalizeContentBounds(
+      normalizeResponsiveImages(
+        normalizeResponsiveLayout(normalizePageHtml(cleaned))
+      )
+    )
   );
   const chromeCount = countChromeIssues(cleaned);
   if (chromeCount > 0) {
@@ -199,10 +208,12 @@ export function prepareSeoCorrectedContent(
   if (format === "gutenberg") {
     const blocks = normalizeContentButtons(
       normalizeContentBounds(
-        normalizeResponsiveLayout(
-          hasGutenbergBlocks(cleaned)
-            ? normalizeGutenbergContent(cleaned)
-            : htmlToGutenbergBlocks(cleaned)
+        normalizeResponsiveImages(
+          normalizeResponsiveLayout(
+            hasGutenbergBlocks(cleaned)
+              ? normalizeGutenbergContent(cleaned)
+              : htmlToGutenbergBlocks(cleaned)
+          )
         )
       )
     );
@@ -213,7 +224,11 @@ export function prepareSeoCorrectedContent(
     };
   }
   const html = normalizeContentButtons(
-    normalizeContentBounds(normalizeResponsiveLayout(normalizePageHtml(cleaned)))
+    normalizeContentBounds(
+      normalizeResponsiveImages(
+        normalizeResponsiveLayout(normalizePageHtml(cleaned))
+      )
+    )
   );
   return {
     format: "html",

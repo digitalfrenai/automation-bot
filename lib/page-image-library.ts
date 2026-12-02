@@ -14,6 +14,7 @@ import {
 } from "@/lib/page-image-library-store";
 import { resolveStoredPageImagePath } from "@/lib/asset-upload-storage";
 import { uploadWordPressMedia } from "@/lib/wordpress-media";
+import { fitImageToSlot } from "@/lib/page-image-resize";
 import { titleToSlug } from "@/lib/wordpress-client";
 
 function mimeForPath(filePath: string): string {
@@ -116,9 +117,17 @@ export async function fillSlotsFromUploadedLibrary(
     try {
       const absolute = resolveStoredPageImagePath(publicPath);
       const buffer = await readFile(absolute);
-      const media = await uploadWordPressMedia(config, buffer, {
+      const mimeType = mimeForPath(absolute);
+      const fitted = await fitImageToSlot(
+        buffer,
+        mimeType,
+        slot.targetWidth,
+        slot.targetHeight,
+        slot.role
+      );
+      const media = await uploadWordPressMedia(config, fitted.buffer, {
         filenameBase: `${slugBase}-${slot.id}-lib`,
-        mimeType: mimeForPath(absolute),
+        mimeType: fitted.mimeType,
         title: slot.alt,
         altText: slot.alt,
       });

@@ -4,6 +4,7 @@ import type { LogSink } from "@/lib/pipeline-logger";
 import { createPipelineLogger } from "@/lib/pipeline-logger";
 import type { PipelinePhase } from "@/lib/pipeline-types";
 import { titleToSlug } from "@/lib/wordpress-client";
+import { fitImageToSlot } from "@/lib/page-image-resize";
 import { uploadWordPressMedia } from "@/lib/wordpress-media";
 import {
   activeThemeIsBraine,
@@ -126,9 +127,16 @@ export async function assignBraineTitleBanner(
   );
 
   const slugBase = titleToSlug(title) || (kind === "page" ? "page" : "blog");
-  const media = await uploadWordPressMedia(config, image.buffer, {
+  const fitted = await fitImageToSlot(
+    image.buffer,
+    image.mimeType,
+    1920,
+    640,
+    "banner"
+  );
+  const media = await uploadWordPressMedia(config, fitted.buffer, {
     filenameBase: `${slugBase}-title-banner`,
-    mimeType: image.mimeType,
+    mimeType: fitted.mimeType,
     title: `${title} title banner`,
     altText: title,
   });
