@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.6.0
+ * Version: 1.7.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -135,40 +135,55 @@ function wordpress_bot_apply_post_title_banner( $post_id, $media_id, $source_url
 add_action(
 	'wp_head',
 	static function () {
-		if ( ! is_singular( array( 'post', 'page' ) ) ) {
-			return;
-		}
-		echo '<style id="wp-bot-braine-title-banner">
-body.single-post .page-title,body.page .page-title,body.home .page-title{background-color:#140e1c;}
-body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow{background-size:cover !important;background-position:center center !important;background-repeat:no-repeat !important;z-index:0;}
-body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before{z-index:1;opacity:.45 !important;background:linear-gradient(to top,rgba(12,8,20,.75),rgba(12,8,20,.28)) !important;}
+		echo '<style id="wp-bot-braine-demo-hide">
+/* Hide Braine kit CTA / remote demo assets that survive content replace. */
+.cta-one,.cta-one_title,.cta-section,.cta-card,section.cta-one,.banner-cta,
+.cta-one__inner,.cta-one_content{display:none!important;}
+img[src*="data.themeim.com"],img[src*="themeim.com/wp/braine"]{display:none!important;}
+body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{background-color:#140e1c;}
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow{background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;z-index:0;min-height:180px;}
+body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before{z-index:1;opacity:.45!important;background:linear-gradient(to top,rgba(12,8,20,.75),rgba(12,8,20,.28))!important;}
 body.single-post .page-title .auto-container,body.page .page-title .auto-container,body.home .page-title .auto-container{position:relative;z-index:2;}
 </style>';
 	},
 	20
 );
 
-/** Braine reads banner_page_background meta; some page templates never bind it — force the URL in CSS. */
+/**
+ * Braine title band: prefer banner_page_background, else featured image, never remote themeim demos.
+ */
 add_action(
 	'wp_head',
 	static function () {
-		if ( ! is_singular( array( 'post', 'page' ) ) ) {
+		if ( ! is_singular( array( 'post', 'page' ) ) && ! is_front_page() ) {
 			return;
 		}
 		$post_id = (int) get_queried_object_id();
+		if ( $post_id <= 0 && is_front_page() ) {
+			$post_id = (int) get_option( 'page_on_front' );
+		}
 		if ( $post_id <= 0 ) {
 			return;
 		}
+		$url    = '';
 		$banner = get_post_meta( $post_id, 'banner_page_background', true );
-		if ( ! is_array( $banner ) || empty( $banner['url'] ) ) {
-			return;
+		if ( is_array( $banner ) && ! empty( $banner['url'] ) ) {
+			$url = (string) $banner['url'];
+		} elseif ( is_string( $banner ) && '' !== trim( $banner ) ) {
+			$url = trim( $banner );
 		}
-		$url = esc_url( (string) $banner['url'] );
-		if ( '' === $url ) {
+		if ( '' === $url || false !== stripos( $url, 'data.themeim.com' ) ) {
+			$thumb = get_the_post_thumbnail_url( $post_id, 'full' );
+			if ( is_string( $thumb ) && '' !== $thumb ) {
+				$url = $thumb;
+			}
+		}
+		$url = esc_url( $url );
+		if ( '' === $url || false !== stripos( $url, 'data.themeim.com' ) ) {
 			return;
 		}
 		echo '<style id="wp-bot-braine-title-banner-bg">
-body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,.page-title .page-title-shadow{background-image:url("' . $url . '") !important;}
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,.page-title .page-title-shadow{background-image:url("' . $url . '") !important;}
 </style>';
 	},
 	21
@@ -413,7 +428,7 @@ add_action(
 						array(
 							'post_id'        => $post_id,
 							'cleared'        => $cleared,
-							'bridge_version' => 7,
+							'bridge_version' => 8,
 						)
 					);
 				},
@@ -448,7 +463,7 @@ add_action(
 						)
 					);
 					$result = wordpress_bot_cleanup_theme_demo( $keep_ids );
-					$result['bridge_version'] = 7;
+					$result['bridge_version'] = 8;
 					return rest_ensure_response( $result );
 				},
 				'args'                => array(
@@ -582,6 +597,70 @@ function wordpress_bot_is_theme_demo_page_name( $title, $slug ) {
 		}
 	}
 	return (bool) preg_match( '/\b(feature|features|team)\b/', $hay );
+}
+
+/** True when page body still looks like imported Braine demo. */
+function wordpress_bot_content_looks_like_braine_demo( $content ) {
+	$hay = (string) $content;
+	if ( '' === trim( $hay ) ) {
+		return false;
+	}
+	$needles = array(
+		'Craft your next great content now',
+		'Join braine',
+		'frontier of our intelligence',
+		'data.themeim.com',
+		'Elliot S. Acevedo',
+		'Ronald Richards',
+		'Our clients share their fitness journey',
+	);
+	foreach ( $needles as $needle ) {
+		if ( false !== stripos( $hay, $needle ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Trash about-2 / about-3 style duplicates when the canonical keep slug exists.
+ *
+ * @param array<int,true> $keep Keep page IDs.
+ * @param WP_Post[]       $pages All pages.
+ * @return int
+ */
+function wordpress_bot_trash_numbered_slug_duplicates( $keep, $pages ) {
+	$keep_slugs = array();
+	foreach ( array_keys( $keep ) as $id ) {
+		$p = get_post( (int) $id );
+		if ( $p && 'page' === $p->post_type ) {
+			$slug = strtolower( (string) $p->post_name );
+			if ( '' !== $slug ) {
+				$keep_slugs[ $slug ] = true;
+			}
+		}
+	}
+	if ( empty( $keep_slugs ) ) {
+		return 0;
+	}
+
+	$trashed = 0;
+	foreach ( $pages as $page ) {
+		$id = (int) $page->ID;
+		if ( isset( $keep[ $id ] ) ) {
+			continue;
+		}
+		$slug = strtolower( (string) $page->post_name );
+		foreach ( array_keys( $keep_slugs ) as $base ) {
+			if ( preg_match( '/^' . preg_quote( $base, '/' ) . '-\\d+$/', $slug ) ) {
+				if ( wp_trash_post( $id ) ) {
+					++$trashed;
+				}
+				break;
+			}
+		}
+	}
+	return $trashed;
 }
 
 /**
@@ -750,6 +829,7 @@ function wordpress_bot_cleanup_theme_demo( $keep_page_ids ) {
 		)
 	);
 
+	$demo_content_cleared = 0;
 	foreach ( $pages as $page ) {
 		$id    = (int) $page->ID;
 		$title = (string) $page->post_title;
@@ -761,6 +841,15 @@ function wordpress_bot_cleanup_theme_demo( $keep_page_ids ) {
 				if ( wordpress_bot_reset_simple_404_content( $id ) ) {
 					$reset_404_ids[] = $id;
 				}
+			} elseif ( wordpress_bot_content_looks_like_braine_demo( $page->post_content ) ) {
+				wordpress_bot_clear_page_builder( $id );
+				wp_update_post(
+					array(
+						'ID'           => $id,
+						'post_content' => '<p>Placeholder — Phase 2 will replace this demo content.</p>',
+					)
+				);
+				++$demo_content_cleared;
 			}
 			continue;
 		}
@@ -772,16 +861,18 @@ function wordpress_bot_cleanup_theme_demo( $keep_page_ids ) {
 		}
 	}
 
+	$trashed_pages     += wordpress_bot_trash_numbered_slug_duplicates( $keep, $pages );
 	$braine_404_cleared = wordpress_bot_clear_braine_404_settings();
 	$templates_trashed  = wordpress_bot_trash_elementor_error_templates();
 
 	return array(
-		'ok'                 => true,
-		'builder_cleared'    => $builder_cleared,
-		'trashed_pages'      => $trashed_pages,
-		'reset_404_ids'      => $reset_404_ids,
-		'braine_404_cleared' => $braine_404_cleared,
-		'templates_trashed'  => $templates_trashed,
-		'keep_page_ids'      => array_map( 'intval', array_keys( $keep ) ),
+		'ok'                   => true,
+		'builder_cleared'      => $builder_cleared,
+		'trashed_pages'        => $trashed_pages,
+		'reset_404_ids'        => $reset_404_ids,
+		'demo_content_cleared' => $demo_content_cleared,
+		'braine_404_cleared'   => $braine_404_cleared,
+		'templates_trashed'    => $templates_trashed,
+		'keep_page_ids'        => array_map( 'intval', array_keys( $keep ) ),
 	);
 }

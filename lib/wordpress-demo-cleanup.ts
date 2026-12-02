@@ -23,6 +23,7 @@ export type CleanupThemeDemoResult = {
   builder_cleared?: number;
   trashed_pages?: number;
   reset_404_ids?: number[];
+  demo_content_cleared?: number;
   braine_404_cleared?: number;
   templates_trashed?: number;
   keep_page_ids?: number[];
@@ -68,19 +69,17 @@ async function ensureCleanupBridge(
   config: LoadedSiteConfig,
   onLog?: LogSink
 ): Promise<boolean> {
+  // Always refresh the mu-plugin so new demo-hide CSS / cleanup lands on the site.
+  if (hasRemoteShellCredentials(config)) {
+    await deployWordPressBotRestBridge(config, onLog);
+  } else {
+    await deployWordPressBotRestBridgeLocally(config, onLog);
+  }
+
   if (await cleanupRouteAvailable(config)) return true;
 
   await ensureBotBridgeInstalled(config, onLog);
-
-  if (await cleanupRouteAvailable(config)) return true;
-
-  if (hasRemoteShellCredentials(config)) {
-    const remote = await deployWordPressBotRestBridge(config, onLog);
-    if (remote && (await cleanupRouteAvailable(config))) return true;
-  }
-
-  const local = await deployWordPressBotRestBridgeLocally(config, onLog);
-  return local && (await cleanupRouteAvailable(config));
+  return cleanupRouteAvailable(config);
 }
 
 /** Drop Elementor/Divi takeover on one page so editor HTML is visible. */
@@ -182,6 +181,11 @@ export async function cleanupThemeDemoLeftovers(
     }
     if ((result.reset_404_ids?.length ?? 0) > 0) {
       parts.push(`reset 404 page(s) ${result.reset_404_ids!.join(", ")}`);
+    }
+    if ((result.demo_content_cleared ?? 0) > 0) {
+      parts.push(
+        `wiped Braine demo body on ${result.demo_content_cleared} scaffold page(s)`
+      );
     }
     if ((result.templates_trashed ?? 0) > 0) {
       parts.push(`trashed ${result.templates_trashed} Elementor error/footer template(s)`);

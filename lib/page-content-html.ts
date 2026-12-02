@@ -34,6 +34,19 @@ export function normalizePageHtml(html: string): string {
     /<(?:section|div|aside)[^>]*>[\s\S]*?Craft your next great content now[\s\S]*?<\/(?:section|div|aside)>/gi,
     ""
   );
+  out = out.replace(
+    /<(?:section|div|aside)[^>]*>[\s\S]*?Join braine[\s\S]*?<\/(?:section|div|aside)>/gi,
+    ""
+  );
+  // Drop remote Braine demo CDN images (themeim).
+  out = out.replace(
+    /<img\b[^>]*src=["'][^"']*data\.themeim\.com[^"']*["'][^>]*>/gi,
+    ""
+  );
+  out = out.replace(
+    /background-image\s*:\s*url\((['"]?)[^)'"]*data\.themeim\.com[^)'"]*\1\)/gi,
+    "background-image:none"
+  );
 
   // Remove empty sections left behind
   out = out.replace(/<section[^>]*>\s*<\/section>/gi, "");

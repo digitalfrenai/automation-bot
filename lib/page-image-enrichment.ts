@@ -312,9 +312,10 @@ const LOGO_IMG_ATTR =
 function shouldSwapImgSrc(attrs: string, src: string): boolean {
   if (LOGO_IMG_ATTR.test(attrs)) return false;
   if (/\blogo\b/i.test(src) && /\/wp-content\//i.test(src)) return false;
-  // Theme demo leftovers (empty src, broken paths, "Awesome Image" alt).
+  // Theme demo leftovers (empty src, broken paths, "Awesome Image" alt, themeim CDN).
   const alt = attrs.match(/\balt=(["'])(.*?)\1/i)?.[2] ?? "";
   if (/awesome\s*image/i.test(alt) || /awesome\s*image/i.test(src)) return true;
+  if (/data\.themeim\.com|themeim\.com\/wp\/braine/i.test(src)) return true;
   if (!src.trim()) return true;
   if (isPlaceholderImgSrc(src)) return true;
   if (isThemeBundledImgSrc(src) && !/\blogo\b/i.test(src)) return true;

@@ -135,10 +135,22 @@ export function resolveScaffoldPage(options: {
   reading?: WordPressReadingPageIds;
 }): WpPage | undefined {
   const title = options.configTitle.trim();
+  const canonicalSlug = (titleToSlug(title) || "page").toLowerCase();
 
   if (options.storedPageId) {
     const byId = options.pages.find((p) => p.id === options.storedPageId);
     if (byId && pageMatchesScaffoldTarget(byId, title)) {
+      // Prefer canonical "about" over leftover "about-3" if both exist.
+      const exact = options.pages.find(
+        (p) => p.slug.toLowerCase() === canonicalSlug
+      );
+      if (
+        exact &&
+        exact.id !== byId.id &&
+        /-\d+$/.test(byId.slug.toLowerCase())
+      ) {
+        return exact;
+      }
       return byId;
     }
   }
