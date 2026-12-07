@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.7.0
+ * Version: 1.8.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -10,9 +10,36 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Braine stores header/footer logos in the Redux theme_mod `braine_options-mods`
- * (`light_color_logo`, `dark_color_logo`, footer logo fields). It does not render
- * core `custom_logo` in the header; an empty URL falls back to assets/images/logo.svg.
+ * Replace every Braine Redux media field whose key looks like a logo.
+ *
+ * @param array $bucket Options or theme_mod array.
+ * @param array $media  Redux-shaped media payload.
+ * @param array $keys   Explicit logo field ids.
+ * @return array
+ */
+function wordpress_bot_merge_braine_logo_fields( $bucket, $media, $keys ) {
+	if ( ! is_array( $bucket ) ) {
+		$bucket = array();
+	}
+	$bucket['normal_logo_show'] = '1';
+	$bucket['dark_logo_show']   = '1';
+	foreach ( $keys as $key ) {
+		$bucket[ $key ] = $media;
+	}
+	foreach ( $bucket as $key => $value ) {
+		if ( ! is_string( $key ) || false === stripos( $key, 'logo' ) ) {
+			continue;
+		}
+		if ( is_array( $value ) && ( isset( $value['url'] ) || isset( $value['id'] ) || empty( $value ) ) ) {
+			$bucket[ $key ] = $media;
+		}
+	}
+	return $bucket;
+}
+
+/**
+ * Braine stores header/footer logos in Redux (`braine_options` + `braine_options-mods`).
+ * It does not render core `custom_logo` in the header; an empty URL falls back to logo.svg.
  *
  * @param int    $media_id   Attachment ID.
  * @param string $source_url Absolute image URL.
@@ -23,52 +50,64 @@ function wordpress_bot_apply_braine_logo( $media_id, $source_url ) {
 	$stylesheet = strtolower( (string) $theme->get_stylesheet() );
 	$template   = strtolower( (string) $theme->get_template() );
 	$name       = strtolower( (string) $theme->get( 'Name' ) );
-	$is_braine  = ( 'braine' === $stylesheet || 'braine' === $template || false !== strpos( $name, 'braine' ) );
+	$is_braine  = (
+		false !== strpos( $stylesheet, 'braine' )
+		|| false !== strpos( $template, 'braine' )
+		|| false !== strpos( $name, 'braine' )
+	);
 	if ( ! $is_braine || '' === $source_url ) {
 		return '';
 	}
 
-	$media = array(
+	$source_url = esc_url_raw( $source_url );
+	$media      = array(
 		'url'       => $source_url,
-		'id'        => (string) $media_id,
+		'id'        => (string) (int) $media_id,
 		'height'    => '',
 		'width'     => '',
 		'thumbnail' => $source_url,
 	);
-	$keys  = array(
+	$keys       = array(
 		'light_color_logo',
 		'dark_color_logo',
+		'mobile_logo',
+		'mobile_logo_image',
+		'sticky_logo',
+		'retina_logo',
 		'footer_logo_image',
 		'footer_logo_image_v2',
 		'footer4_logo_image',
 	);
 
-	$mods = get_theme_mod( 'braine_options-mods' );
-	if ( ! is_array( $mods ) ) {
-		$mods = array();
-	}
-	$mods['normal_logo_show'] = '1';
-	$mods['dark_logo_show']   = '1';
-	foreach ( $keys as $key ) {
-		$mods[ $key ] = $media;
-	}
+	$mods = wordpress_bot_merge_braine_logo_fields( get_theme_mod( 'braine_options-mods' ), $media, $keys );
 	set_theme_mod( 'braine_options-mods', $mods );
 
 	$stored = get_option( 'braine_options', array() );
-	if ( is_array( $stored ) && ! empty( $stored ) ) {
-		$stored['normal_logo_show'] = '1';
-		$stored['dark_logo_show']   = '1';
-		foreach ( $keys as $key ) {
-			$stored[ $key ] = $media;
-		}
-		update_option( 'braine_options', $stored );
-	}
+	$stored = wordpress_bot_merge_braine_logo_fields( $stored, $media, $keys );
+	update_option( 'braine_options', $stored, false );
 
-	$check = get_theme_mod( 'braine_options-mods' );
+	// Keep a forced copy so front-end CSS/JS can override stubborn demo logo.svg slots.
+	update_option(
+		'wordpress_bot_site_logo',
+		array(
+			'id'  => (int) $media_id,
+			'url' => $source_url,
+		),
+		false
+	);
+
+	delete_transient( 'braine_options' );
+	delete_transient( 'braine_options-transients' );
+
+	$check = get_option( 'braine_options', array() );
 	if ( is_array( $check ) && ! empty( $check['light_color_logo']['url'] ) ) {
 		return (string) $check['light_color_logo']['url'];
 	}
-	return '';
+	$mods_check = get_theme_mod( 'braine_options-mods' );
+	if ( is_array( $mods_check ) && ! empty( $mods_check['light_color_logo']['url'] ) ) {
+		return (string) $mods_check['light_color_logo']['url'];
+	}
+	return $source_url;
 }
 
 /**
@@ -145,6 +184,18 @@ body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page
 body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before{z-index:1;opacity:.45!important;background:linear-gradient(to top,rgba(12,8,20,.75),rgba(12,8,20,.28))!important;}
 body.single-post .page-title .auto-container,body.page .page-title .auto-container,body.home .page-title .auto-container{position:relative;z-index:2;}
 </style>';
+
+		$forced = get_option( 'wordpress_bot_site_logo', array() );
+		$url    = is_array( $forced ) && ! empty( $forced['url'] ) ? esc_url( (string) $forced['url'] ) : '';
+		if ( '' === $url ) {
+			return;
+		}
+		echo '<style id="wp-bot-forced-logo">
+.logo-box .logo img,.logo img,.nav-logo img,.footer-logo img,.mobile-menu .nav-logo img{
+max-height:72px!important;width:auto!important;height:auto!important;object-fit:contain!important;
+}
+</style>';
+		echo '<script id="wp-bot-forced-logo-js">document.addEventListener("DOMContentLoaded",function(){var u=' . wp_json_encode( $url ) . ';if(!u)return;document.querySelectorAll(".logo-box .logo img,.logo img,.nav-logo img,.footer-logo img").forEach(function(img){if(img&&img.getAttribute("src")!==u){img.setAttribute("src",u);img.setAttribute("srcset","");img.removeAttribute("data-src");}});});</script>';
 	},
 	20
 );
@@ -230,7 +281,7 @@ add_action(
 							'site_logo'      => (int) get_option( 'site_logo' ),
 							'stylesheet'     => get_stylesheet(),
 							'template'       => $theme->get_template(),
-							'bridge_version' => 4,
+							'bridge_version' => 5,
 							'braine_logo'    => $braine_logo,
 						)
 					);

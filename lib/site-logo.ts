@@ -198,11 +198,29 @@ async function assignWordPressSiteLogo(
   }
 }
 
+async function mediaAttachmentExists(
+  config: LoadedSiteConfig,
+  mediaId: number
+): Promise<boolean> {
+  if (mediaId <= 0) return false;
+  try {
+    await wpRequest(config, `/wp-json/wp/v2/media/${mediaId}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureSiteLogoOnWordPress(
   config: LoadedSiteConfig,
   onLog?: LogSink
 ): Promise<ResolvedSiteLogo | null> {
   if (!siteLogoConfigured(config)) {
+    const log = createPipelineLogger(onLog ?? (() => undefined));
+    log.warn(
+      "No business logo configured — Braine will keep its default logo.svg until you upload one in the dashboard.",
+      { phase: "phase1" }
+    );
     return null;
   }
 
@@ -210,11 +228,48 @@ export async function ensureSiteLogoOnWordPress(
   if (process.env.LOGO_FORCE_RESYNC === "true") {
     clearSiteLogoSyncCache(config.id);
   }
-  const cached = syncCache.get(cacheKey);
-  if (cached) return cached;
 
   const log = createPipelineLogger(onLog ?? (() => undefined));
   const alt = `${config.businessName} logo`;
+  const cached = syncCache.get(cacheKey);
+
+  // Re-apply theme mods even on cache hit — Braine can revert to logo.svg after demo cleanup.
+  if (cached && (await mediaAttachmentExists(config, cached.mediaId))) {
+    log.info(
+      `Re-applying cached logo media #${cached.mediaId} to WordPress / Braine header…`,
+      { phase: "phase1" }
+    );
+    await assignWordPressSiteLogo(config, cached.mediaId, onLog);
+    const logoCssUrl = absoluteLogoUrl(config.wpUrl, cached.sourceUrl);
+    const themeLogo = await ensureCustomLogoThemeMod(
+      config,
+      cached.mediaId,
+      onLog,
+      logoCssUrl
+    );
+    await applyHeaderLogoCss(config, logoCssUrl, onLog);
+    if (themeLogo.braine && themeLogo.ok) {
+      log.info(
+        `Logo media #${cached.mediaId} is now Braine's header, mobile, and footer logo.`,
+        { phase: "phase1" }
+      );
+    } else if (themeLogo.braine) {
+      log.warn(
+        `Cached logo media #${cached.mediaId} exists, but Braine still needs the REST bridge to set light_color_logo. Re-upload wordpress-bot-rest-bridge.php into mu-plugins, then run Phase 1 again.`,
+        { phase: "phase1" }
+      );
+      syncCache.delete(cacheKey);
+    }
+    return cached;
+  }
+
+  if (cached) {
+    log.warn(
+      `Cached logo media #${cached.mediaId} is missing on WordPress — uploading again.`,
+      { phase: "phase1" }
+    );
+    syncCache.delete(cacheKey);
+  }
 
   log.info("Syncing business logo to WordPress (site logo + header CSS)…", {
     phase: "phase1",
@@ -238,7 +293,7 @@ export async function ensureSiteLogoOnWordPress(
     );
   } else if (themeLogo.braine) {
     log.warn(
-      `Logo media #${resolved.mediaId} was uploaded, but Braine's header is still its own logo.svg. Phase 1 will try again on the next page.`,
+      `Logo media #${resolved.mediaId} was uploaded, but Braine's header is still its own logo.svg. Re-upload wordpress-bot-rest-bridge.php into mu-plugins, then run Phase 1 again.`,
       { phase: "phase1" }
     );
   } else {
