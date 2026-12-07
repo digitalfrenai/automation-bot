@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.8.3
+ * Version: 1.8.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -189,25 +189,41 @@ add_action(
 .cta-one,.cta-one_title,.cta-section,.cta-card,section.cta-one,.banner-cta,
 .cta-one__inner,.cta-one_content{display:none!important;}
 img[src*="data.themeim.com"],img[src*="themeim.com/wp/braine"]{display:none!important;}
-/* Braine responsive.css hides .page-title-shadow below 1400px — force the title band image visible. */
-body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{
-background-color:#140e1c;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
-/* Client: title/banner band was too tall vs design screenshots. */
-padding:72px 0 64px!important;margin-top:90px!important;min-height:0!important;
+/*
+ * Keep header and Home/title banner as separate stacked sections.
+ * Braine defaults pull .page-title-shadow up with top:-110px under the fixed header,
+ * which merges logo/nav with the banner image.
+ */
+.main-header,.main-header .header-upper,.main-header .header-lower{
+background-color:#0c0814!important;background-image:none!important;
+}
+.main-header{
+position:relative!important;z-index:30!important;
 }
 /* Hide leftover Braine header demo CTAs that sit over the banner. */
 .main-header .header-upper .outer-box .button-box,
 .main-header .header-upper .button-box,
 .main-header .login-box,
 .main-header a.template-btn{display:none!important;}
-body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,
-body.single-post .page-title-shadow_two,body.page .page-title-shadow_two,body.home .page-title-shadow_two,body.blog .page-title-shadow_two{
+body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{
+position:relative!important;z-index:1!important;overflow:hidden!important;
+background-color:#140e1c;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+padding:72px 0 64px!important;margin-top:0!important;min-height:0!important;
+}
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow{
 display:block!important;visibility:visible!important;opacity:1!important;
 background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+/* Do not extend behind the header (theme uses top:-110px). */
+top:0!important;left:0!important;right:0!important;bottom:0!important;
 z-index:0!important;pointer-events:none;
+}
+/* Decorative second shadow often still points at themeim demos — hide it. */
+body.single-post .page-title-shadow_two,body.page .page-title-shadow_two,body.home .page-title-shadow_two,body.blog .page-title-shadow_two{
+display:none!important;
 }
 body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before,body.blog .page-title:before{
 z-index:1;opacity:.35!important;background:linear-gradient(to top,rgba(12,8,20,.55),rgba(12,8,20,.18))!important;
+left:0!important;right:0!important;border-radius:0!important;
 }
 body.single-post .page-title .auto-container,body.page .page-title .auto-container,body.home .page-title .auto-container,body.blog .page-title .auto-container{position:relative;z-index:2;}
 </style>';
@@ -295,7 +311,7 @@ background-image:url("' . $url . '") !important;
 background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
 }
 body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow{
-display:block!important;visibility:visible!important;
+display:block!important;visibility:visible!important;top:0!important;
 }
 </style>';
 	},
