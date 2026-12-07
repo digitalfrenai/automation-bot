@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.8.0
+ * Version: 1.8.1
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -77,16 +77,26 @@ function wordpress_bot_apply_braine_logo( $media_id, $source_url ) {
 		'footer_logo_image',
 		'footer_logo_image_v2',
 		'footer4_logo_image',
+		'favicon',
+		'fav_icon',
+		'site_favicon',
 	);
 
 	$mods = wordpress_bot_merge_braine_logo_fields( get_theme_mod( 'braine_options-mods' ), $media, $keys );
+	foreach ( array( 'favicon', 'fav_icon', 'site_favicon' ) as $fav_key ) {
+		$mods[ $fav_key ] = $media;
+	}
 	set_theme_mod( 'braine_options-mods', $mods );
 
 	$stored = get_option( 'braine_options', array() );
 	$stored = wordpress_bot_merge_braine_logo_fields( $stored, $media, $keys );
+	foreach ( array( 'favicon', 'fav_icon', 'site_favicon' ) as $fav_key ) {
+		$stored[ $fav_key ] = $media;
+	}
 	update_option( 'braine_options', $stored, false );
 
-	// Keep a forced copy so front-end CSS/JS can override stubborn demo logo.svg slots.
+	// Core Site Icon (Customizer) + forced copy for front-end logo/favicon overrides.
+	update_option( 'site_icon', (int) $media_id, false );
 	update_option(
 		'wordpress_bot_site_logo',
 		array(
@@ -201,6 +211,33 @@ max-height:72px!important;width:auto!important;height:auto!important;object-fit:
 );
 
 /**
+ * Braine often hardcodes a remote themeim favicon; replace it with the uploaded logo.
+ */
+add_action(
+	'wp_head',
+	static function () {
+		$forced = get_option( 'wordpress_bot_site_logo', array() );
+		$url    = is_array( $forced ) && ! empty( $forced['url'] ) ? esc_url( (string) $forced['url'] ) : '';
+		if ( '' === $url ) {
+			$icon_id = (int) get_option( 'site_icon' );
+			if ( $icon_id > 0 ) {
+				$from_icon = wp_get_attachment_image_url( $icon_id, 'full' );
+				if ( is_string( $from_icon ) && '' !== $from_icon ) {
+					$url = esc_url( $from_icon );
+				}
+			}
+		}
+		if ( '' === $url ) {
+			return;
+		}
+		echo '<link rel="icon" href="' . $url . '" />' . "\n";
+		echo '<link rel="shortcut icon" href="' . $url . '" />' . "\n";
+		echo '<link rel="apple-touch-icon" href="' . $url . '" />' . "\n";
+	},
+	99
+);
+
+/**
  * Braine title band: prefer banner_page_background, else featured image, never remote themeim demos.
  */
 add_action(
@@ -273,15 +310,17 @@ add_action(
 					}
 					set_theme_mod( 'custom_logo', $media_id );
 					update_option( 'site_logo', $media_id );
+					update_option( 'site_icon', $media_id );
 					$braine_logo = wordpress_bot_apply_braine_logo( $media_id, $source_url );
 					$theme       = wp_get_theme();
 					return rest_ensure_response(
 						array(
 							'custom_logo'    => (int) get_theme_mod( 'custom_logo' ),
 							'site_logo'      => (int) get_option( 'site_logo' ),
+							'site_icon'      => (int) get_option( 'site_icon' ),
 							'stylesheet'     => get_stylesheet(),
 							'template'       => $theme->get_template(),
-							'bridge_version' => 5,
+							'bridge_version' => 6,
 							'braine_logo'    => $braine_logo,
 						)
 					);

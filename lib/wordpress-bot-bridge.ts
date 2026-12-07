@@ -16,7 +16,7 @@ import {
 import { normalizeWpUrl, WordPressApiError, wpRequest } from "@/lib/wordpress-client";
 
 const BRIDGE_ROUTE = "/wp-json/wordpress-bot/v1/theme-mod/custom_logo";
-const BRAINE_BRIDGE_VERSION = 5;
+const BRAINE_BRIDGE_VERSION = 6;
 
 type CustomLogoBridgeResult = {
   custom_logo?: number;

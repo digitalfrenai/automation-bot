@@ -161,24 +161,24 @@ async function assignWordPressSiteLogo(
   try {
     await wpRequest(config, "/wp-json/wp/v2/settings", {
       method: "POST",
-      body: JSON.stringify({ site_logo: mediaId }),
+      body: JSON.stringify({ site_logo: mediaId, site_icon: mediaId }),
     });
   } catch (err) {
     log.warn(
-      `Could not set site_logo via REST: ${formatWordPressApiError(err)}`,
+      `Could not set site_logo / site_icon via REST: ${formatWordPressApiError(err)}`,
       { phase: "phase1" }
     );
     return;
   }
 
   try {
-    const settings = await wpRequest<{ site_logo?: number }>(
+    const settings = await wpRequest<{ site_logo?: number; site_icon?: number }>(
       config,
       "/wp-json/wp/v2/settings"
     );
     if (settings.site_logo === mediaId) {
       log.info(
-        `WordPress site logo set via REST (media #${mediaId}; synced to theme header via site_logo / custom_logo).`,
+        `WordPress site logo + favicon (site_icon) set via REST (media #${mediaId}).`,
         { phase: "phase1" }
       );
       return;
@@ -188,7 +188,7 @@ async function assignWordPressSiteLogo(
       { phase: "phase1" }
     );
   } catch (err) {
-    log.info(`WordPress site logo updated (media #${mediaId}).`, {
+    log.info(`WordPress site logo / favicon updated (media #${mediaId}).`, {
       phase: "phase1",
     });
     log.warn(
