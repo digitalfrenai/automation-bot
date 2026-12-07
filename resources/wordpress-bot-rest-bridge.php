@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.8.1
+ * Version: 1.8.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -189,10 +189,20 @@ add_action(
 .cta-one,.cta-one_title,.cta-section,.cta-card,section.cta-one,.banner-cta,
 .cta-one__inner,.cta-one_content{display:none!important;}
 img[src*="data.themeim.com"],img[src*="themeim.com/wp/braine"]{display:none!important;}
-body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{background-color:#140e1c;}
-body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow{background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;z-index:0;min-height:180px;}
-body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before{z-index:1;opacity:.45!important;background:linear-gradient(to top,rgba(12,8,20,.75),rgba(12,8,20,.28))!important;}
-body.single-post .page-title .auto-container,body.page .page-title .auto-container,body.home .page-title .auto-container{position:relative;z-index:2;}
+/* Braine responsive.css hides .page-title-shadow below 1400px — force the title band image visible. */
+body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{
+background-color:#140e1c;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+}
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,
+body.single-post .page-title-shadow_two,body.page .page-title-shadow_two,body.home .page-title-shadow_two,body.blog .page-title-shadow_two{
+display:block!important;visibility:visible!important;opacity:1!important;
+background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+z-index:0!important;pointer-events:none;
+}
+body.single-post .page-title:before,body.page .page-title:before,body.home .page-title:before,body.blog .page-title:before{
+z-index:1;opacity:.35!important;background:linear-gradient(to top,rgba(12,8,20,.55),rgba(12,8,20,.18))!important;
+}
+body.single-post .page-title .auto-container,body.page .page-title .auto-container,body.home .page-title .auto-container,body.blog .page-title .auto-container{position:relative;z-index:2;}
 </style>';
 
 		$forced = get_option( 'wordpress_bot_site_logo', array() );
@@ -271,7 +281,15 @@ add_action(
 			return;
 		}
 		echo '<style id="wp-bot-braine-title-banner-bg">
-body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,.page-title .page-title-shadow{background-image:url("' . $url . '") !important;}
+body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title,
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,
+.page-title .page-title-shadow{
+background-image:url("' . $url . '") !important;
+background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+}
+body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow{
+display:block!important;visibility:visible!important;
+}
 </style>';
 	},
 	21
@@ -320,7 +338,7 @@ add_action(
 							'site_icon'      => (int) get_option( 'site_icon' ),
 							'stylesheet'     => get_stylesheet(),
 							'template'       => $theme->get_template(),
-							'bridge_version' => 6,
+							'bridge_version' => 7,
 							'braine_logo'    => $braine_logo,
 						)
 					);
