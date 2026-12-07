@@ -437,7 +437,7 @@ IMPORTANT: Return valid JSON only. Every slot id must appear in replacements.`,
 
   const braineTheme = await activeThemeIsBraine(config);
 
-  // Always set featured from content images first; Braine title-band may upgrade it next.
+  // Featured/hero first; on Braine keep hero out of the body so it only appears in the title banner.
   prepared = await enrichPreparedContentWithPageImages(
     config,
     prepared,
@@ -445,7 +445,7 @@ IMPORTANT: Return valid JSON only. Every slot id must appear in replacements.`,
     brief,
     pageId,
     onLog,
-    { phase: "phase2" }
+    { phase: "phase2", omitHeroFromBody: braineTheme }
   );
 
   if (siteLogo) {

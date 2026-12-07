@@ -102,6 +102,42 @@ export type BraineTitleBannerTarget = {
   phase: PipelinePhase;
 };
 
+async function fetchExistingFeaturedMedia(
+  config: LoadedSiteConfig,
+  contentId: number,
+  kind: "page" | "post"
+): Promise<{ id: number; sourceUrl: string } | null> {
+  const restCollection = kind === "page" ? "pages" : "posts";
+  try {
+    const row = await wpRequest<{
+      featured_media?: number;
+      _embedded?: { "wp:featuredmedia"?: Array<{ id?: number; source_url?: string }> };
+    }>(
+      config,
+      `/wp-json/wp/v2/${restCollection}/${contentId}?_embed=wp:featuredmedia`
+    );
+    const embedded = row._embedded?.["wp:featuredmedia"]?.[0];
+    const mediaId = Number(embedded?.id ?? row.featured_media ?? 0);
+    const sourceUrl = String(embedded?.source_url ?? "").trim();
+    if (mediaId > 0 && sourceUrl && !/themeim\.com/i.test(sourceUrl)) {
+      return { id: mediaId, sourceUrl };
+    }
+    if (mediaId > 0) {
+      const media = await wpRequest<{ source_url?: string }>(
+        config,
+        `/wp-json/wp/v2/media/${mediaId}`
+      );
+      const url = String(media.source_url ?? "").trim();
+      if (url && !/themeim\.com/i.test(url)) {
+        return { id: mediaId, sourceUrl: url };
+      }
+    }
+  } catch {
+    /* fall through to generate */
+  }
+  return null;
+}
+
 export async function assignBraineTitleBanner(
   config: LoadedSiteConfig,
   target: BraineTitleBannerTarget,
@@ -109,6 +145,49 @@ export async function assignBraineTitleBanner(
 ): Promise<void> {
   const log = createPipelineLogger(onLog ?? (() => undefined));
   const { id, title, sceneHint, kind, phase } = target;
+  const restCollection = kind === "page" ? "pages" : "posts";
+
+  // Prefer the page/post hero (Drive/library/featured) so the banner matches the
+  // design-reference image instead of generating a separate workshop photo.
+  const existing = await fetchExistingFeaturedMedia(config, id, kind);
+  if (existing) {
+    log.info(
+      `Using existing hero/featured image #${existing.id} for Braine title banner on "${title}".`,
+      { phase, pageTitle: title, pageId: id }
+    );
+    await wpRequest(config, `/wp-json/wp/v2/${restCollection}/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ featured_media: existing.id }),
+    });
+    const braine = await activeThemeIsBraine(config);
+    if (!braine) {
+      log.info(`Featured image (media #${existing.id}) kept on ${kind} ${id}.`, {
+        phase,
+        pageTitle: title,
+        pageId: id,
+      });
+      return;
+    }
+    const saved = await saveBraineTitleBannerMeta(
+      config,
+      id,
+      existing.id,
+      existing.sourceUrl,
+      phase,
+      onLog
+    );
+    if (saved) {
+      log.info(
+        `Title banner set from page hero image (media #${existing.id}) behind "${title}".`,
+        { phase, pageTitle: title, pageId: id }
+      );
+      return;
+    }
+    log.warn(
+      `Could not write banner_page_background from featured #${existing.id}; generating a fallback banner.`,
+      { phase, pageTitle: title, pageId: id }
+    );
+  }
 
   log.info(`Generating Braine title background for "${title}"…`, {
     phase,
@@ -141,7 +220,6 @@ export async function assignBraineTitleBanner(
     altText: title,
   });
 
-  const restCollection = kind === "page" ? "pages" : "posts";
   await wpRequest(config, `/wp-json/wp/v2/${restCollection}/${id}`, {
     method: "POST",
     body: JSON.stringify({ featured_media: media.id }),

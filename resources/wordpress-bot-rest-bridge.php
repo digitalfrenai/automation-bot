@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WordPress Bot REST Bridge
  * Description: Exposes theme_mod updates (custom logo and Braine Redux logos), page-builder clear, and theme-demo cleanup for the automation dashboard. Must-use plugin.
- * Version: 1.8.2
+ * Version: 1.8.3
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -192,7 +192,14 @@ img[src*="data.themeim.com"],img[src*="themeim.com/wp/braine"]{display:none!impo
 /* Braine responsive.css hides .page-title-shadow below 1400px — force the title band image visible. */
 body.single-post .page-title,body.page .page-title,body.home .page-title,body.blog .page-title{
 background-color:#140e1c;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;
+/* Client: title/banner band was too tall vs design screenshots. */
+padding:72px 0 64px!important;margin-top:90px!important;min-height:0!important;
 }
+/* Hide leftover Braine header demo CTAs that sit over the banner. */
+.main-header .header-upper .outer-box .button-box,
+.main-header .header-upper .button-box,
+.main-header .login-box,
+.main-header a.template-btn{display:none!important;}
 body.single-post .page-title-shadow,body.page .page-title-shadow,body.home .page-title-shadow,body.blog .page-title-shadow,
 body.single-post .page-title-shadow_two,body.page .page-title-shadow_two,body.home .page-title-shadow_two,body.blog .page-title-shadow_two{
 display:block!important;visibility:visible!important;opacity:1!important;

@@ -513,7 +513,8 @@ function injectHeroAsBlock(content: string, hero: UploadedPageImage): string {
 
 function applyImagesToHtmlStorage(
   html: string,
-  images: UploadedPageImage[]
+  images: UploadedPageImage[],
+  omitHeroFromBody = false
 ): string {
   if (images.length === 0) return html;
   const bound = bindMarkupImagesToMedia(html, images);
@@ -521,7 +522,7 @@ function applyImagesToHtmlStorage(
   const hero = remaining.find((i) => i.role === "hero");
   const sections = remaining.filter((i) => i.role === "section");
   let out = bound.html;
-  if (hero) out = injectHeroHtml(out, hero);
+  if (hero && !omitHeroFromBody) out = injectHeroHtml(out, hero);
   out = injectSectionImagesHtml(out, sections);
   return out;
 }
@@ -557,7 +558,8 @@ function injectSectionImagesAsBlocks(
 
 function applyImagesAsBlockStorage(
   html: string,
-  images: UploadedPageImage[]
+  images: UploadedPageImage[],
+  omitHeroFromBody = false
 ): string {
   if (images.length === 0) return html;
   const bound = bindMarkupImagesToMedia(html, images);
@@ -565,14 +567,15 @@ function applyImagesAsBlockStorage(
   const hero = remaining.find((i) => i.role === "hero");
   const sections = remaining.filter((i) => i.role === "section");
   let out = bound.html;
-  if (hero) out = injectHeroAsBlock(out, hero);
+  if (hero && !omitHeroFromBody) out = injectHeroAsBlock(out, hero);
   out = injectSectionImagesAsBlocks(out, sections);
   return out;
 }
 
 function applyUploadedImages(
   prepared: PreparedContent,
-  images: UploadedPageImage[]
+  images: UploadedPageImage[],
+  omitHeroFromBody = false
 ): PreparedContent {
   if (images.length === 0) return prepared;
 
@@ -583,7 +586,7 @@ function applyUploadedImages(
 
   if (useBlocks && prepared.format !== "elementor" && prepared.format !== "divi") {
     const html = collapseDuplicateContentImages(
-      applyImagesAsBlockStorage(prepared.storage.html, images)
+      applyImagesAsBlockStorage(prepared.storage.html, images, omitHeroFromBody)
     );
     return {
       format: "gutenberg",
@@ -594,7 +597,7 @@ function applyUploadedImages(
 
   if (prepared.format === "html") {
     const html = collapseDuplicateContentImages(
-      applyImagesToHtmlStorage(prepared.storage.html, images)
+      applyImagesToHtmlStorage(prepared.storage.html, images, omitHeroFromBody)
     );
     return {
       format: "html",
@@ -605,7 +608,7 @@ function applyUploadedImages(
 
   if (prepared.format === "gutenberg") {
     const html = collapseDuplicateContentImages(
-      applyImagesAsBlockStorage(prepared.storage.html, images)
+      applyImagesAsBlockStorage(prepared.storage.html, images, omitHeroFromBody)
     );
     return {
       format: "gutenberg",
@@ -789,6 +792,11 @@ async function fillRemainingSlotsWithAi(
 export type PageImageEnrichmentOptions = {
   /** Blog posts set featured media via title banner — do not overwrite. */
   skipFeaturedMedia?: boolean;
+  /**
+   * Braine (and similar) themes already show a title-band banner from featured media.
+   * Skip injecting the hero image into the page body so it isn't duplicated below the banner.
+   */
+  omitHeroFromBody?: boolean;
   phase?: "phase2" | "phase4";
 };
 
@@ -916,7 +924,11 @@ export async function enrichPreparedContentWithPageImages(
     return prepared;
   }
 
-  const enriched = applyUploadedImages(prepared, uploaded);
+  const enriched = applyUploadedImages(
+    prepared,
+    uploaded,
+    Boolean(options?.omitHeroFromBody)
+  );
 
   if (!options?.skipFeaturedMedia) {
     const hero = uploaded.find((u) => u.role === "hero") ?? uploaded[0];
