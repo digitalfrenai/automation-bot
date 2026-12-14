@@ -315,6 +315,7 @@ export function SettingsDashboard() {
   const [pipelineStatus, setPipelineStatus] =
     useState<TerminalPipelineStatus>("IDLE");
   const [jobHistory, setJobHistory] = useState<JobHistory | null>(null);
+  const [clearingFailedSocial, setClearingFailedSocial] = useState(false);
 
   const patch = useCallback((partial: Partial<FormState>) => {
     setForm((prev) => ({ ...prev, ...partial }));
@@ -332,6 +333,39 @@ export function SettingsDashboard() {
       /* optional history */
     }
   }, []);
+
+  const clearFailedSocialHistory = useCallback(async () => {
+    setClearingFailedSocial(true);
+    try {
+      const res = await fetch("/api/manage/clear-failed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const json = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          message: json.error ?? "Could not clear failed social jobs.",
+        });
+        return;
+      }
+      setBanner({
+        type: "success",
+        message:
+          json.message ??
+          "Failed social jobs cleared. Pending drafts were kept.",
+      });
+      await loadJobHistory();
+    } catch {
+      setBanner({
+        type: "error",
+        message: "Could not clear failed social jobs.",
+      });
+    } finally {
+      setClearingFailedSocial(false);
+    }
+  }, [loadJobHistory]);
 
   useEffect(() => {
     (async () => {
@@ -2500,9 +2534,19 @@ export function SettingsDashboard() {
             </div>
             {jobHistory?.socialPosts?.length ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-slate-700">
-                  Recent social jobs
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-slate-700">
+                    Recent social jobs
+                  </p>
+                  <button
+                    type="button"
+                    disabled={clearingFailedSocial || isPipelineRunning}
+                    onClick={() => void clearFailedSocialHistory()}
+                    className="rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-medium text-red-800 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {clearingFailedSocial ? "Clearing…" : "Clear failed list"}
+                  </button>
+                </div>
                 <ul className="divide-y divide-border rounded-lg border border-border bg-white text-sm">
                   {jobHistory.socialPosts.slice(0, 8).map((job) => (
                     <li
