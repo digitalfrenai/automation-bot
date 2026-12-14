@@ -129,6 +129,10 @@ export type SocialSourceInput = {
 export type Phase6RunOptions = {
   /** When true, attempt API publish for every platform (if tokens exist) after captions are saved */
   publishNow?: boolean;
+  /**
+   * Standalone Phase 6 generate (/api/run-social): always save drafts; publish only from Manage (Phase 8).
+   */
+  draftOnly?: boolean;
 };
 
 export type Phase6SocialResult = {
@@ -280,8 +284,13 @@ export async function executePhase6ForSource(
     let errorMessage: string | null = null;
     let publishedAt: Date | null = null;
 
-    // Immediate publish only when approval off and no delay
-    if (!requireApproval && delayHours === 0) {
+    const tryImmediatePublish =
+      runOptions?.draftOnly !== true &&
+      !requireApproval &&
+      delayHours === 0;
+
+    // Immediate publish only when approval off, no delay, and not standalone Phase 6 generate.
+    if (tryImmediatePublish) {
       const published = await publishToSocialPlatform(
         config,
         variant.platform,
@@ -298,27 +307,26 @@ export async function executePhase6ForSource(
           pageTitle: source.title,
         });
       } else if (published.skipped) {
-        status = "scheduled";
+        status = "draft";
         errorMessage = published.error ?? null;
         log.warn(
           `${variant.platform}: ${published.error ?? "prepared only (no API token)."}`,
           { phase: "phase6", pageTitle: source.title }
         );
       } else {
-        status = "failed";
+        status = "draft";
         errorMessage = published.error ?? "Publish failed.";
-        log.error(`Failed to publish to ${variant.platform}: ${errorMessage}`, {
-          phase: "phase6",
-          pageTitle: source.title,
-        });
-        await recordTask(
-          configId,
-          "social_publish",
-          `${variant.platform}: ${source.title}`,
-          "failed",
-          errorMessage
+        log.warn(
+          `${variant.platform}: ${errorMessage} — saved as draft. Fix credentials in Social tab, then Publish now in Manage (Phase 8).`,
+          { phase: "phase6", pageTitle: source.title }
         );
       }
+    } else if (runOptions?.draftOnly === true) {
+      status = "draft";
+      log.info(
+        `Saved ${variant.platform} caption as draft for approval.`,
+        { phase: "phase6", pageTitle: source.title }
+      );
     } else if (status === "scheduled") {
       log.info(
         `Scheduled ${variant.platform} post for ${scheduledAt?.toISOString()}.`,

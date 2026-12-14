@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ensureSiteConfigJsonIntegrity } from "@/lib/repair-site-config";
 import {
   publishToSocialPlatform,
+  validateFacebookPageToken,
   type SocialPlatform,
 } from "@/lib/social-publishers";
 import { wpRequest, type WpPost } from "@/lib/wordpress-client";
@@ -186,6 +187,16 @@ export async function approveSocialPost(
       : config.socialScheduleDelayHours;
 
   if (publishNow) {
+    if (record.platform === "facebook") {
+      const check = await validateFacebookPageToken(
+        config.socialFacebookPageId,
+        config.socialFacebookPageToken
+      );
+      if (!check.ok) {
+        throw new Error(check.error);
+      }
+    }
+
     const hashtags = Array.isArray(record.hashtags)
       ? (record.hashtags as string[])
       : [];

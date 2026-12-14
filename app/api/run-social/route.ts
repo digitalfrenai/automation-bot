@@ -87,7 +87,8 @@ export async function POST(request: NextRequest) {
           blogPostRecordId: blog.id,
           wpPostId: blog.wpPostId ?? undefined,
         },
-        onLog
+        onLog,
+        { draftOnly: true }
       );
 
       await updateSiteStatus(configId, "COMPLETED");

@@ -316,6 +316,7 @@ export function SettingsDashboard() {
     useState<TerminalPipelineStatus>("IDLE");
   const [jobHistory, setJobHistory] = useState<JobHistory | null>(null);
   const [clearingFailedSocial, setClearingFailedSocial] = useState(false);
+  const [testingFacebook, setTestingFacebook] = useState(false);
 
   const patch = useCallback((partial: Partial<FormState>) => {
     setForm((prev) => ({ ...prev, ...partial }));
@@ -366,6 +367,44 @@ export function SettingsDashboard() {
       setClearingFailedSocial(false);
     }
   }, [loadJobHistory]);
+
+  const testFacebookConnection = useCallback(async () => {
+    setTestingFacebook(true);
+    try {
+      const saveRes = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!saveRes.ok) {
+        const data = await saveRes.json();
+        setBanner({
+          type: "error",
+          message: data.error ?? "Save configuration before testing Facebook.",
+        });
+        return;
+      }
+      const res = await fetch("/api/test-facebook", { method: "POST" });
+      const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+      if (!res.ok || !data.ok) {
+        setBanner({
+          type: "error",
+          message:
+            data.error ??
+            "Facebook Page token invalid. Use a Page token from Graph API for the same Page ID.",
+        });
+        return;
+      }
+      setBanner({
+        type: "success",
+        message: data.message ?? "Facebook Page connection OK.",
+      });
+    } catch {
+      setBanner({ type: "error", message: "Facebook connection test failed." });
+    } finally {
+      setTestingFacebook(false);
+    }
+  }, [form]);
 
   useEffect(() => {
     (async () => {
@@ -2507,9 +2546,24 @@ export function SettingsDashboard() {
             </div>
             <p className="text-xs text-muted">
               Without API tokens, captions are still generated and stored for
-              scheduled/manual posting.
+              scheduled/manual posting. Phase 6 always saves drafts — use{" "}
+              <strong>Test Facebook Page</strong> then{" "}
+              <strong>Publish now</strong> in Manage (Phase 8).
             </p>
             <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void testFacebookConnection()}
+                disabled={testingFacebook || isPipelineRunning}
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {testingFacebook ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wifi className="h-4 w-4" />
+                )}
+                Test Facebook Page
+              </button>
               <button
                 type="button"
                 onClick={() => launchSocial("generate")}

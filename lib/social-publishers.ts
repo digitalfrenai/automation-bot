@@ -29,6 +29,64 @@ export type SocialPublishResult = {
   skipped?: boolean;
 };
 
+export type FacebookPageTokenCheck =
+  | { ok: true; pageName: string; pageId: string }
+  | { ok: false; error: string };
+
+/** Verifies a Page access token can read the given Page ID (before publish). */
+export async function validateFacebookPageToken(
+  pageId: string | null | undefined,
+  pageToken: string | null | undefined
+): Promise<FacebookPageTokenCheck> {
+  const id = pageId?.trim();
+  const token = pageToken?.trim();
+  if (!id || !token) {
+    return {
+      ok: false,
+      error:
+        "Facebook Page ID and Page access token are required (Graph API Page token, not user token).",
+    };
+  }
+  if (!/^\d+$/.test(id)) {
+    return {
+      ok: false,
+      error: "Facebook Page ID must be numeric only (no URLs).",
+    };
+  }
+
+  try {
+    const url = new URL(`https://graph.facebook.com/v19.0/${id}`);
+    url.searchParams.set("fields", "id,name");
+    url.searchParams.set("access_token", token);
+    const res = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(25_000),
+    });
+    const body = await res.text();
+    if (!res.ok) {
+      let hint = body.slice(0, 280);
+      if (hint.includes("publish_actions") || hint.includes("pages_manage_posts")) {
+        hint +=
+          " Use a Page token from Graph API (WP Social Test or client app) with pages_manage_posts for this Page.";
+      }
+      return { ok: false, error: `Facebook token check: ${hint}` };
+    }
+    const json = JSON.parse(body) as { id?: string; name?: string };
+    if (json.id !== id) {
+      return { ok: false, error: "Token does not match the configured Page ID." };
+    }
+    return {
+      ok: true,
+      pageId: id,
+      pageName: json.name?.trim() || id,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Facebook token check failed.",
+    };
+  }
+}
+
 /**
  * Platform adapters. Without tokens, posts stay prepared/scheduled locally (no remote call).
  */
@@ -248,6 +306,11 @@ async function publishToFacebook(
       skipped: true,
       error: "Facebook page token/ID not configured — content prepared only.",
     };
+  }
+
+  const check = await validateFacebookPageToken(pageId, pageToken);
+  if (!check.ok) {
+    return { ok: false, error: check.error };
   }
 
   try {
