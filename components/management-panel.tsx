@@ -58,6 +58,7 @@ export function ManagementPanel({ onBanner }: Props) {
   const [data, setData] = useState<ManageOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [clearingFailed, setClearingFailed] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -272,7 +273,61 @@ export function ManagementPanel({ onBanner }: Props) {
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium text-slate-700">Failed automation tasks</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-slate-700">
+            Failed automation tasks
+          </p>
+          <button
+            type="button"
+            disabled={clearingFailed}
+            onClick={async () => {
+              setClearingFailed(true);
+              try {
+                const res = await fetch("/api/manage/clear-failed", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: "{}",
+                });
+                const json = (await res.json()) as {
+                  error?: string;
+                  message?: string;
+                };
+                if (!res.ok) {
+                  onBanner({
+                    type: "error",
+                    message: json.error ?? "Could not clear failed history.",
+                  });
+                  return;
+                }
+                onBanner({
+                  type: "success",
+                  message:
+                    json.message ??
+                    "Failed social posts and failed tasks cleared.",
+                });
+                await refresh();
+              } catch {
+                onBanner({
+                  type: "error",
+                  message: "Could not clear failed history.",
+                });
+              } finally {
+                setClearingFailed(false);
+              }
+            }}
+            className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-50 disabled:opacity-50"
+          >
+            {clearingFailed ? (
+              <Loader2 className="inline h-3 w-3 animate-spin" />
+            ) : null}{" "}
+            Clear failed history
+          </button>
+        </div>
+        <p className="text-xs text-muted">
+          Removes failed Facebook/X/etc. jobs and failed task log entries only.
+          Your pending social draft is not deleted. For the black pipeline
+          console, use <strong>Clear Logs</strong> below the page.
+        </p>
         {data.failedTasks.length === 0 ? (
           <p className="text-xs text-muted">No failed tasks.</p>
         ) : (
@@ -292,13 +347,15 @@ export function ManagementPanel({ onBanner }: Props) {
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => void refresh()}
-        className="rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-      >
-        Refresh
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Refresh
+        </button>
+      </div>
     </section>
   );
 }
