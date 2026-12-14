@@ -88,7 +88,9 @@ export async function validateFacebookPageToken(
         return {
           ok: false,
           error:
-            "This looks like a User access token, not a Page access token. In Graph API Explorer: GET /me/accounts?fields=name,id,access_token — copy the access_token for your Page (not the user token at the top). Required permission: pages_manage_posts.",
+            "This looks like a User access token, not a Page access token. Do not paste the token from the right sidebar. With your User token selected, run GET /" +
+            id +
+            "?fields=id,name,access_token and paste only the access_token from that JSON response. (If /me/accounts is empty, the direct Page query still works.) Needs pages_manage_posts.",
         };
       }
     }

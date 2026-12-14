@@ -2548,7 +2548,10 @@ export function SettingsDashboard() {
               Without API tokens, captions are still generated and stored for
               scheduled/manual posting. Phase 6 always saves drafts — use{" "}
               <strong>Test Facebook Page</strong> then{" "}
-              <strong>Publish now</strong> in Manage (Phase 8).
+              <strong>Publish now</strong> in Manage (Phase 8). Facebook: use
+              GET /{"{page-id}"}?fields=id,name,access_token in Graph API
+              Explorer and paste the <strong>access_token from the response</strong>
+              , not the User Token in the sidebar.
             </p>
             <div className="flex flex-wrap gap-3">
               <button
