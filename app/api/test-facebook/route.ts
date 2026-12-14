@@ -20,7 +20,7 @@ export async function POST() {
       ok: true,
       pageId: result.pageId,
       pageName: result.pageName,
-      message: `Connected to Facebook Page “${result.pageName}” (${result.pageId}). Safe to use Publish now in Manage (Phase 8).`,
+      message: `Connected to Facebook Page “${result.pageName}” (${result.pageId}). Token is a Page access token for this ID — safe to use Publish now in Manage (Phase 8).`,
     });
   } catch (err) {
     const message =

@@ -74,6 +74,25 @@ export async function validateFacebookPageToken(
     if (json.id !== id) {
       return { ok: false, error: "Token does not match the configured Page ID." };
     }
+
+    const meUrl = new URL("https://graph.facebook.com/v19.0/me");
+    meUrl.searchParams.set("fields", "id,name");
+    meUrl.searchParams.set("access_token", token);
+    const meRes = await fetch(meUrl.toString(), {
+      signal: AbortSignal.timeout(25_000),
+    });
+    const meBody = await meRes.text();
+    if (meRes.ok) {
+      const me = JSON.parse(meBody) as { id?: string };
+      if (me.id && me.id !== id) {
+        return {
+          ok: false,
+          error:
+            "This looks like a User access token, not a Page access token. In Graph API Explorer: GET /me/accounts?fields=name,id,access_token — copy the access_token for your Page (not the user token at the top). Required permission: pages_manage_posts.",
+        };
+      }
+    }
+
     return {
       ok: true,
       pageId: id,
@@ -114,7 +133,7 @@ export async function publishToSocialPlatform(
         config.socialFacebookPageToken,
         config.socialFacebookPageId,
         text,
-        options?.imageUrl
+        options
       );
     case "instagram":
       return publishToInstagram(
@@ -294,11 +313,47 @@ async function publishToLinkedIn(
   }
 }
 
+function facebookPublishError(status: number, body: string): string {
+  let hint = body.slice(0, 320);
+  if (
+    hint.includes("publish_actions") ||
+    (hint.includes("pages_manage_posts") && status === 403)
+  ) {
+    hint +=
+      " — Use a Page access token from GET /me/accounts with pages_manage_posts (User tokens from Graph API Explorer will fail on later posts).";
+  }
+  return `Facebook API ${status}: ${hint}`;
+}
+
+async function facebookGraphPost(
+  path: string,
+  pageToken: string,
+  params: Record<string, string>
+): Promise<{ ok: true; body: string } | { ok: false; status: number; body: string }> {
+  const url = new URL(`https://graph.facebook.com/v19.0/${path}`);
+  const form = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    form.set(key, value);
+  }
+  form.set("access_token", pageToken);
+  const res = await fetch(url.toString(), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const body = await res.text();
+  if (!res.ok) {
+    return { ok: false, status: res.status, body };
+  }
+  return { ok: true, body };
+}
+
 async function publishToFacebook(
   pageToken: string | null | undefined,
   pageId: string | null | undefined,
   text: string,
-  imageUrl?: string
+  options?: SocialPublishOptions
 ): Promise<SocialPublishResult> {
   if (!pageToken?.trim() || !pageId?.trim()) {
     return {
@@ -313,38 +368,45 @@ async function publishToFacebook(
     return { ok: false, error: check.error };
   }
 
+  const token = pageToken.trim();
+  const id = pageId.trim();
+  const imageUrl = options?.imageUrl?.trim();
+  const linkUrl = options?.linkUrl?.trim();
+
   try {
-    if (imageUrl?.trim()) {
-      const url = new URL(
-        `https://graph.facebook.com/v19.0/${pageId.trim()}/photos`
-      );
-      url.searchParams.set("url", imageUrl.trim());
-      url.searchParams.set("caption", text);
-      url.searchParams.set("access_token", pageToken.trim());
-      const res = await fetch(url.toString(), { method: "POST" });
-      const body = await res.text();
-      if (!res.ok) {
-        return {
-          ok: false,
-          error: `Facebook API ${res.status}: ${body.slice(0, 200)}`,
-        };
+    if (imageUrl) {
+      const photo = await facebookGraphPost(`${id}/photos`, token, {
+        url: imageUrl,
+        caption: text,
+      });
+      if (photo.ok) {
+        const json = JSON.parse(photo.body) as { id?: string; post_id?: string };
+        return { ok: true, externalPostId: json.post_id ?? json.id };
       }
-      const json = JSON.parse(body) as { id?: string; post_id?: string };
-      return { ok: true, externalPostId: json.post_id ?? json.id };
+      const photoErr = photo.body;
+      const permissionIssue =
+        photo.status === 403 ||
+        photoErr.includes("publish_actions") ||
+        photoErr.includes("pages_manage_posts");
+      if (!permissionIssue) {
+        const feedParams: Record<string, string> = { message: text };
+        if (linkUrl) feedParams.link = linkUrl;
+        const feed = await facebookGraphPost(`${id}/feed`, token, feedParams);
+        if (feed.ok) {
+          const json = JSON.parse(feed.body) as { id?: string };
+          return { ok: true, externalPostId: json.id };
+        }
+      }
+      return { ok: false, error: facebookPublishError(photo.status, photoErr) };
     }
 
-    const url = new URL(`https://graph.facebook.com/v19.0/${pageId.trim()}/feed`);
-    url.searchParams.set("message", text);
-    url.searchParams.set("access_token", pageToken.trim());
-    const res = await fetch(url.toString(), { method: "POST" });
-    const body = await res.text();
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: `Facebook API ${res.status}: ${body.slice(0, 200)}`,
-      };
+    const feedParams: Record<string, string> = { message: text };
+    if (linkUrl) feedParams.link = linkUrl;
+    const feed = await facebookGraphPost(`${id}/feed`, token, feedParams);
+    if (!feed.ok) {
+      return { ok: false, error: facebookPublishError(feed.status, feed.body) };
     }
-    const json = JSON.parse(body) as { id?: string };
+    const json = JSON.parse(feed.body) as { id?: string };
     return { ok: true, externalPostId: json.id };
   } catch (err) {
     return {
